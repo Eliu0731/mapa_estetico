@@ -97,13 +97,80 @@ def _linea_nombre(nm):
     return " ".join(pal[:mejor]) + "\n" + " ".join(pal[mejor:])
 
 
-def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True):
+_COSTA = {  # fcode GeoNames -> (clase, peso, patrón de nombre)
+    "GULF": ("bay", 3.0, r"^(?:Golfo|Bah[ií]a)"), "BAY": ("bay", 2.6, r"^(?:Bah[ií]a|Golfo)"), "BAYS": ("bay", 2.0, r"^(?:Bah[ií]a|Golfo)"),
+    "INLT": ("bay", 1.2, r"^(?:Ensenada|Bah[ií]a|Boca)"), "COVE": ("bay", 1.0, r"^(?:Ensenada|Caleta|Bah[ií]a)"), "STRT": ("bay", 1.6, r"^(?:Canal|Paso|Estrecho)"),
+    "CAPE": ("cape", 2.0, r"^(?:Cabo|Punta)"), "PT": ("cape", 1.4, r"^(?:Cabo|Punta)"), "PEN": ("cape", 1.6, r"^(?:Pen[ií]nsula)"),
+    "ISL": ("islet", 1.8, r"^(?:Isla|Cayo)"), "ISLS": ("islet", 1.4, r"^(?:Cayos|Islas)"), "ISLT": ("islet", 1.0, r"^(?:Isla|Cayo)"), "CAY": ("islet", 1.0, r"^(?:Cayo|Cayos)"),
+}
+_TAM = {"bay": 42, "cape": 36, "islet": 34}
+
+
+def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, n_max, verbose):
+    """Rotula los accidentes costeros más importantes (importancia ~ n.º de nombres alternativos en GeoNames y cercanía a la provincia)."""
+    import pandas as pd
+    from scipy import ndimage as ndi
+    from shapely.geometry import Point
+    lon0, lat1 = common.px_world(cx - W / 2, cy - H / 2); lon1, lat0 = common.px_world(cx + W / 2, cy + H / 2)
+    c = gn[(gn.fcode.isin(_COSTA)) & gn.name.notna() & (gn.lon > lon0) & (gn.lon < lon1) & (gn.lat > lat0) & (gn.lat < lat1)].copy()
+    c = c[[bool(re.search(_COSTA[fc][2], str(nm), re.I)) for nm, fc in zip(c["name"], c.fcode)]]
+    c = c[~c.name.map(_norm).isin(exn)].drop_duplicates("name")
+    if not len(c): return 0
+    # mar: máscara de la carpeta de trabajo (o, si falta, cota <= 0 del DEM)
+    tx0, ty0, _, _ = map(int, open(f"{D}/dem_origin.txt").read().split())
+    sf = f"{D}/sea_mask.npy"
+    sea = (np.load(sf) > 0.5) if os.path.exists(sf) else (np.load(f"{D}/dem.npy") <= 0.5)
+    s = 6; sm = sea[::s, ::s]
+    gx0, gy0 = tx0 * common.TILE - (cx - W / 2), ty0 * common.TILE - (cy - H / 2)       # origen de la rejilla en px del lienzo
+    prox = max(1, int(round(34 / s)))
+    sm_seguro = ndi.binary_erosion(sm, iterations=prox)                              # el rótulo no toca la costa (ni la sombra de la losa)
+    dist_g = lambda lon, lat: Point(lon, lat).distance(g)
+    c["score"] = [_COSTA[fc][1] + math.log1p(len([a for a in str(al).split(",") if a])) - 0.35 * dist_g(lo, la) * 111 / 10
+                  for fc, al, lo, la in zip(c.fcode, c["alt"].fillna(""), c.lon, c.lat)]
+    c = c.sort_values("score", ascending=False)
+    cupo = {"bay": max(2, int(n_max * 0.45)), "cape": max(2, int(n_max * 0.35)), "islet": max(1, int(n_max * 0.25))}
+    n = 0; usados = []
+    for _, r in c.iterrows():
+        if n >= n_max: break
+        cl = _COSTA[r.fcode][0]
+        if cupo[cl] <= 0: continue
+        px_, py_ = cpx(r.lon, r.lat)
+        if not (0 < px_ < W and 0.19 * H < py_ < H): continue
+        if any(math.hypot(px_ - a, py_ - b) < 3500 / m_px for a, b in usados): continue
+        fs = _TAM[cl]; txt = _linea_nombre(str(r["name"]))
+        sp = 0.18 if cl == "bay" else 0.14 if cl == "cape" else 0.06
+        w, h = common.texto_rect(txt, fs, sp); w += 16; h += 10
+        wc, hc = int(math.ceil(w / 2 / s)), int(math.ceil(h / 2 / s))
+        rmax = 4500 if cl == "bay" else 2500                                           # m: cuánto puede alejarse el rótulo del rasgo
+        R = int(rmax / m_px / s)
+        ci, cj = int(round((py_ - gy0) / s)), int(round((px_ - gx0) / s))
+        i0, i1, j0, j1 = max(0, ci - R), min(sm.shape[0], ci + R + 1), max(0, cj - R), min(sm.shape[1], cj + R + 1)
+        if i1 <= i0 or j1 <= j0: continue
+        ok = ndi.minimum_filter(sm_seguro[i0:i1, j0:j1].astype(np.uint8), size=(2 * hc + 1, 2 * wc + 1), mode="constant", cval=0) == 1
+        ii, jj = np.nonzero(ok)
+        if not len(ii): continue
+        d = np.hypot(ii + i0 - ci, jj + j0 - cj); best = None
+        for k in np.argsort(d):
+            x = gx0 + (jj[k] + j0) * s; y = gy0 + (ii[k] + i0) * s
+            rc = (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+            if libre(rc, (None, None)):
+                best = (x, y, rc); break
+            if d[k] * s > rmax / m_px: break
+        if not best: continue
+        x, y, rc = best; occ.append(rc); usados.append((px_, py_)); cupo[cl] -= 1
+        lon, lat = common.px_world(x + cx - W / 2, y + cy - H / 2)
+        out.append([txt, 0, 0, cl, 0, {"ll": [lon, lat], "anchor": "center", "size": fs}]); n += 1
+        if verbose: print(f"  costa: {r['name']} ({r.fcode})")
+    return n
+
+
+def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8):
     """Calcula y guarda los rótulos extra. Devuelve (n_cimas, n_parajes). Requiere que ya existan data/<slug>.geojson y data_<slug>/dem.npy."""
     import common
     from shapely.geometry import shape, Point
     lf = f"{work}/data/{slug}_labels_extra.json"
     if os.path.exists(lf): os.remove(lf)
-    if n_cimas <= 0 and n_parajes <= 0 and not aguas: return 0, 0
+    if n_cimas <= 0 and n_parajes <= 0 and not aguas and not costa: return 0, 0
     g = shape(common.province()); cx, cy, W, H = common.view_rect(); D = f"{work}/data_{slug}"
     zona = g.buffer(0.0008)                                             # ~90 m: cimas de frontera quedan dentro aunque el límite difiera un poco
     url_base = re.search(r"https://tiles\.openfreemap\.org/planet/[^/]+/", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "render_tz.py")).read()).group(0)
@@ -115,7 +182,7 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
     def elev(lon, lat):
         x, y = common.world_px(lon, lat); i = int(y - ty0 * common.TILE); j = int(x - tx0 * common.TILE)
         w = dem[max(0, i - r_dem):i + r_dem + 1, max(0, j - r_dem):j + r_dem + 1]; return float(w.max()) if w.size else float("nan")
-    gn = _geonames(work); gn = gn[(gn.lon > -72.1) & (gn.lon < -68.0) & (gn.lat > 17.3) & (gn.lat < 20.1)]
+    gn = _geonames(work); gn_all = gn; gn = gn[(gn.lon > -72.1) & (gn.lon < -68.0) & (gn.lat > 17.3) & (gn.lat < 20.1)]
     b = zona.bounds; gn = gn[(gn.lon > b[0]) & (gn.lon < b[2]) & (gn.lat > b[1]) & (gn.lat < b[3])]
     gn = gn[[Point(a, c).within(zona) for a, c in zip(gn.lon, gn.lat)]].copy()
     # -------- espacio ocupado por lo que OSM ya dibuja --------
@@ -189,6 +256,13 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
                     if verbose: print("  agua sin sitio:", nm)
         except Exception as e:
             if verbose: print("aviso: rótulos de lagunas/presas omitidos:", repr(e)[:160])
+    # -------- bahías, golfos, cabos, puntas e islas (GeoNames) rotulados sobre el mar, sin pisar tierra ni otros rótulos --------
+    ncost = 0
+    if costa and costa > 0:
+        try:
+            ncost = _rotulos_costa(common, gn_all, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, costa, verbose)
+        except Exception as e:
+            if verbose: print("aviso: rótulos de bahías/cabos omitidos:", repr(e)[:160])
     # -------- cimas --------
     nc = 0
     if n_cimas > 0:
@@ -235,5 +309,5 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
                 if poner(nombres[i], float(pp.iloc[i].lon), float(pp.iloc[i].lat), 28, "xvill"):
                     nv += 1; dmin = np.minimum(dmin, np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1]))
     json.dump(out, open(lf, "w"), ensure_ascii=False)
-    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes, {na} lagunas/presas (ya había {len(ex)} de OSM)")
+    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes, {na} lagunas/presas, {ncost} rasgos costeros (ya había {len(ex)} de OSM)")
     return nc, nv

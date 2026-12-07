@@ -164,7 +164,7 @@ style = {
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": ["coalesce", ["get", "sz"], 68], "text-letter-spacing": 0.45, "text-allow-overlap": True, "text-max-width": 40},
          "paint": {"text-color": "#34567c"}},
         {"id": "bay-lbl", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "bay"],
-         "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": 48, "text-letter-spacing": 0.18, "text-allow-overlap": True},
+         "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": ["coalesce", ["get", "sz"], 48], "text-letter-spacing": 0.18, "text-allow-overlap": True, "text-max-width": 14},
          "paint": {"text-color": "#34567c"}},
         {"id": "lake-lbl", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "lake"],
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": 36, "text-letter-spacing": 0.1, "text-allow-overlap": True},
@@ -182,7 +182,7 @@ style = {
                       "text-anchor": a, "text-offset": off, "text-max-width": 18, "text-rotate": ["get", "rot"]},
            "paint": {"text-color": "#2c4b79", "text-halo-color": "rgba(236,240,240,0.75)", "text-halo-width": 2.6}}
           for k in ("cape", "islet")
-          for a, off in (("left", [1.0, 0]), ("right", [-1.0, 0]), ("top", [0, 1.3]), ("bottom", [0, -1.3]),
+          for a, off in (("center", [0, 0]), ("left", [1.0, 0]), ("right", [-1.0, 0]), ("top", [0, 1.3]), ("bottom", [0, -1.3]),
                          ("top-left", [0.4, 1.1]), ("top-right", [-0.4, 1.1]), ("bottom-left", [0.4, -1.1]), ("bottom-right", [-0.4, -1.1]))],
         # cimas y parajes añadidos (lon/lat), con punto
         {"id": "x-peak-dot", "type": "circle", "source": "extras", "filter": ["==", ["get", "k"], "xpeak"],
@@ -208,7 +208,7 @@ style = {
 }
 
 _SYM = ("symbol", "circle")
-_EN_BASE = ("range", "valle-lbl", "sea-lbl", "bay-lbl") + tuple(f"{k}-{a}" for k in ("cape", "islet") for a in ("left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"))           # rótulos grandes claros/azules: van en la base (llevan su propio halo)
+_EN_BASE = ("range", "valle-lbl", "sea-lbl", "bay-lbl") + tuple(f"{k}-{a}" for k in ("cape", "islet") for a in ("center", "left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"))           # rótulos grandes claros/azules: van en la base (llevan su propio halo)
 if CAPA == "base":
     style["layers"] = [l for l in style["layers"] if l["type"] not in _SYM or l["id"] in _EN_BASE]
 elif CAPA == "etiquetas":
