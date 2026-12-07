@@ -109,7 +109,7 @@ _COSTA = {  # fcode GeoNames -> (clase, peso, patrón de nombre)
 _TAM = {"bay": 42, "cape": 36, "islet": 34}
 
 
-def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, n_max, verbose):
+def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, n_max, verbose, clave_prov=""):
     """Rotula los accidentes costeros más importantes (importancia ~ n.º de nombres alternativos en GeoNames y cercanía a la provincia)."""
     import pandas as pd
     from scipy import ndimage as ndi
@@ -128,10 +128,12 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
     prox = max(1, int(round(34 / s)))
     sm_seguro = ndi.binary_erosion(sm, iterations=prox)                              # el rótulo no toca la costa (ni la sombra de la losa)
     dist_g = lambda lon, lat: Point(lon, lat).distance(g)
-    c["score"] = [_COSTA[fc][1] + math.log1p(len([a for a in str(al).split(",") if a])) - 0.35 * dist_g(lo, la) * 111 / 10
-                  for fc, al, lo, la in zip(c.fcode, c["alt"].fillna(""), c.lon, c.lat)]
+    # importancia: tipo de rasgo + n.º de nombres alternativos + gran bono si el nombre lleva el de la provincia (Bahía de Samaná en Samaná) − lejanía
+    c["score"] = [_COSTA[fc][1] + 0.6 * math.log1p(len([a for a in str(al).split(",") if a])) - 0.35 * dist_g(lo, la) * 111 / 10
+                  + (2.5 if clave_prov and len(clave_prov) > 3 and clave_prov in _norm(nm) else 0.0)
+                  for fc, al, lo, la, nm in zip(c.fcode, c["alt"].fillna(""), c.lon, c.lat, c["name"])]
     c = c.sort_values("score", ascending=False)
-    cupo = {"bay": max(2, int(n_max * 0.45)), "cape": max(2, int(n_max * 0.35)), "islet": max(1, int(n_max * 0.25))}
+    cupo = {"bay": max(3, int(n_max * 0.55)), "cape": max(2, int(n_max * 0.4)), "islet": max(1, int(n_max * 0.25))}
     n = 0; usados = []
     for _, r in c.iterrows():
         if n >= n_max: break
@@ -272,7 +274,7 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
     ncost = 0
     if costa and costa > 0:
         try:
-            ncost = _rotulos_costa(common, gn_all, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, costa, verbose)
+            ncost = _rotulos_costa(common, gn_all, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, costa, verbose, _norm(slug.replace("_tz", "").replace("_", " ")))
         except Exception as e:
             if verbose: print("aviso: rótulos de bahías/cabos omitidos:", repr(e)[:160])
     # -------- cimas --------
