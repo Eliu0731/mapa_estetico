@@ -102,6 +102,7 @@ def _linea_nombre(nm):
 
 _COSTA = {  # fcode GeoNames -> (clase, peso, patrón de nombre)
     "GULF": ("bay", 3.0, r"^(?:Golfo|Bah[ií]a)"), "BAY": ("bay", 2.6, r"^(?:Bah[ií]a|Golfo)"), "BAYS": ("bay", 2.0, r"^(?:Bah[ií]a|Golfo)"),
+    "AREA": ("bay", 2.2, r"^(?:Bah[ií]a|Golfo|Ensenada)"),     # GeoNames guarda algunas bahías como AREA (p. ej. Bahía Escocesa)
     "INLT": ("bay", 1.2, r"^(?:Ensenada|Bah[ií]a|Boca)"), "COVE": ("bay", 1.0, r"^(?:Ensenada|Caleta|Bah[ií]a)"), "STRT": ("bay", 1.6, r"^(?:Canal|Paso|Estrecho)"),
     "CAPE": ("cape", 2.0, r"^(?:Cabo|Punta)"), "PT": ("cape", 1.4, r"^(?:Cabo|Punta)"), "PEN": ("cape", 1.6, r"^(?:Pen[ií]nsula)"),
     "ISL": ("islet", 1.8, r"^(?:Isla|Cayo)"), "ISLS": ("islet", 1.4, r"^(?:Cayos|Islas)"), "ISLT": ("islet", 1.0, r"^(?:Isla|Cayo)"), "CAY": ("islet", 1.0, r"^(?:Cayo|Cayos)"),
@@ -133,14 +134,14 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
                   + (2.5 if clave_prov and len(clave_prov) > 3 and clave_prov in _norm(nm) else 0.0)
                   for fc, al, lo, la, nm in zip(c.fcode, c["alt"].fillna(""), c.lon, c.lat, c["name"])]
     c = c.sort_values("score", ascending=False)
-    cupo = {"bay": max(3, int(n_max * 0.55)), "cape": max(2, int(n_max * 0.4)), "islet": max(1, int(n_max * 0.25))}
+    cupo = {"bay": max(3, int(n_max * 0.75)), "cape": max(2, int(n_max * 0.4)), "islet": max(1, int(n_max * 0.25))}
     n = 0; usados = []
     for _, r in c.iterrows():
         if n >= n_max: break
         cl = _COSTA[r.fcode][0]
         if cupo[cl] <= 0: continue
         px_, py_ = cpx(r.lon, r.lat)
-        if not (0 < px_ < W and 0.19 * H < py_ < H): continue
+        if not (0 < px_ < W and (0.19 * H < py_ < H or (not 0.27 * W - 250 < px_ < 0.73 * W + 250 and 0.03 * H < py_ < H))): continue
         if any(math.hypot(px_ - a, py_ - b) < 3500 / m_px for a, b in usados): continue
         fs = _TAM[cl]; txt = _linea_nombre(str(r["name"]))
         sp = 0.18 if cl == "bay" else 0.14 if cl == "cape" else 0.06
@@ -202,13 +203,14 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
         lines = txt.split("\n"); w = 0.56 * fs * max(len(l) for l in lines) + 8; h = fs * 1.25 * len(lines)
         return {"left": (x + off, y - h / 2, x + off + w, y + h / 2), "right": (x - off - w, y - h / 2, x - off, y + h / 2),
                 "top": (x - w / 2, y + off * 0.5, x + w / 2, y + off * 0.5 + h)}.get(anc, (x - w / 2, y - off * 0.5 - h, x + w / 2, y - off * 0.5))
+    def tope_y(r): return 0.19 * H if (r[2] > 0.27 * W and r[0] < 0.73 * W) else 0.03 * H      # el título solo ocupa la franja central de arriba
     def libre(r, propio):
-        if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < 0.19 * H or r[3] > 0.965 * H: return False
+        if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < tope_y(r) or r[3] > 0.965 * H: return False
         if any(not (r[2] < q[0] or r[0] > q[2] or r[3] < q[1] or r[1] > q[3]) for q in occ): return False
         return not any((px, py) != propio and r[0] - 8 < px < r[2] + 8 and r[1] - 8 < py < r[3] + 8 for px, py in pts)
     out = []
     def libre_sin_pts(r):
-        if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < 0.19 * H or r[3] > 0.965 * H: return False
+        if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < tope_y(r) or r[3] > 0.965 * H: return False
         return not any(not (r[2] < q[0] or r[0] > q[2] or r[3] < q[1] or r[1] > q[3]) for q in occ)
     def poner(txt, lon, lat, fs, kind, forzar=False):
         x, y = cpx(lon, lat)
