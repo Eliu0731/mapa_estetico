@@ -164,6 +164,17 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
     lon_p, lat_p = common.px_world(pxc[0] + ox, pxc[1] + oy)
     base = "Océano Atlántico" if (lat_p > 19.0 or lon_p > -68.5) else "Mar Caribe"
     XX, YY = np.meshgrid(X, Y)
+    # «mar abierto»: el rótulo del océano no debe caer dentro de una bahía (p. ej. Bahía de Samaná), así que se prefieren sitios con mucha agua
+    # alrededor (distancia a tierra); si no hay ninguno con ese margen, se baja el listón hasta aceptar cualquier sitio de mar libre.
+    lon2, lat2 = common.px_world(pxc[0] + ox + 1000, pxc[1] + oy)
+    m_px = 6371000 * np.radians(abs(lon2 - lon_p)) * np.cos(np.radians(lat_p)) / 1000.0      # metros por px del lienzo
+    claro_m = ndi.distance_transform_edt(np.pad(sm, 1, constant_values=True))[1:-1, 1:-1] * s * m_px   # distancia a la tierra más cercana (m)
+    def cerca_abierto(umbral):
+        """Celdas a menos de `umbral` m de un punto con >= `umbral` m de agua en todas direcciones (el rótulo toca mar abierto, no una bahía)."""
+        if umbral <= 0: return np.ones_like(sm, bool)
+        centros = claro_m >= umbral
+        if not centros.any(): return np.zeros_like(sm, bool)
+        return ndi.distance_transform_edt(~centros) * s * m_px <= umbral
     for size in (68, 56, 46, 38):
         for texto in (base.replace(" ", "\n", 1), base):                  # primero en 2 líneas (más compacto), luego en 1
             w, h = common.texto_rect(texto, size, 0.45)
@@ -172,9 +183,13 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
             cabe = ndi.minimum_filter(libre.astype(np.uint8), size=(2 * hc + 1, 2 * wc + 1), mode="constant", cval=0) == 1
             cabe &= (XX - w / 2 >= 0.04 * W) & (XX + w / 2 <= 0.96 * W) & (YY - h / 2 >= 0.19 * H) & (YY + h / 2 <= 0.92 * H)
             if cabe.any():
-                dist = np.hypot(XX - pxc[0], YY - pxc[1]); dist[~cabe] = np.inf
+                dist = np.hypot(XX - pxc[0], YY - pxc[1])
+                for umbral in (14000, 11000, 9000, 7000, 5000, 0):             # primero mar muy abierto, luego menos (en una bahía no cabe un disco grande de agua)
+                    ok = cabe & (cerca_abierto(umbral))
+                    if ok.any(): break
+                dist[~ok] = np.inf
                 j, i = np.unravel_index(np.argmin(dist), dist.shape)
-                print(f"rótulo del mar: {texto.replace(chr(10), ' ')} (tamaño {size})")
+                print(f"rótulo del mar: {texto.replace(chr(10), ' ')} (tamaño {size}, a {claro_m[j, i] / 1000:.0f} km de tierra)")
                 return [texto, float(X[i] / W), float(Y[j] / H), "sea", 0, {"anchor": "center", "size": size}]
     return None
 
