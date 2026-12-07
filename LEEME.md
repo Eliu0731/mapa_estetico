@@ -2,7 +2,7 @@
 
 `panel_cartel.mostrar()` abre un panel: elige una de las 32 provincias, título/subtítulo, cimas y parajes extra y la autoría; pulsa **Generar mapa**.
 Límites siempre del IGN (`provincias.gpkg`). Añade a las etiquetas de OSM: cimas con altitud (GeoNames + DEM; Pico Duarte corregido, 3098 m),
-parajes que OSM no trae, lagunas, lagos y presas con nombre (GeoNames sobre el agua de OSM; casilla «Rotular lagunas, lagos y presas»), bahías, golfos, ensenadas, cabos, puntas e islas rotulados sobre el mar (GeoNames; control «Bahías y cabos», 0 = ninguno), y créditos (autoría + fuentes) abajo a la derecha. Cada generación tarda ~4 min por provincia.
+parajes que OSM no trae, lagunas, lagos y presas con nombre (GeoNames sobre el agua de OSM; casilla «Rotular lagunas, lagos y presas»), bahías, golfos, ensenadas, cabos, puntas e islas rotulados sobre el mar (GeoNames; control «Bahías y cabos», 0 = ninguno), estilo de relieve a elegir en el panel (pergamino verde, hipsométrico clásico, suizo gris azulado, sepia, nieve, terracota, acuarela, grabado en grises; se definen en `estilos_relieve.py`) y créditos (autoría + fuentes) abajo a la derecha. Cada generación tarda ~4 min por provincia.
 
 # mapa_relieve (Colab)
 Cartel de relieve sombreado de una provincia dominicana (ml2drender), con los límites oficiales del IGN.

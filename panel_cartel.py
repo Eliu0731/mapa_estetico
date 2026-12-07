@@ -15,7 +15,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
 def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboracion="Elaboración: @Elisaury Suárez",
-                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True, costa=8):
+                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True, costa=8, estilo_relieve=None):
     """Genera una provincia y devuelve la ruta del JPG. `limites`: "IGN" o "OSM"."""
     from mapa_provincia import generar, _slug
     os.makedirs(carpeta, exist_ok=True)
@@ -24,7 +24,7 @@ def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboraci
     salida = os.path.join(carpeta, f"cartel_{_slug(provincia)}_{sufijo}.jpg")
     return generar(provincia, salida=salida, trabajo=os.path.join("trabajo", f"{_slug(provincia)}_{sufijo}"), limites=lim,
                    titulo=titulo or None, subtitulo=subtitulo or None, elaboracion=elaboracion or None, cimas=int(cimas),
-                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa))
+                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa), estilo_relieve=estilo_relieve)
 
 
 def mostrar(carpeta="salidas_cartel"):
@@ -36,6 +36,10 @@ def mostrar(carpeta="salidas_cartel"):
     par = W.IntSlider(value=40, min=0, max=100, description="Parajes extra", style={"description_width": "90px"})
     dem = W.Dropdown(options=[("GEM-15 de Google (15 m)", "gem15"), ("AWS Terrarium (SRTM, ~30 m)", "terrarium"), ("Copernicus GLO-30 (30 m)", "cop30")],
                      value="terrarium", description="Relieve", layout=W.Layout(width="360px"))
+    import estilos_relieve as _er
+    est = W.Dropdown(options=_er.nombres(), value=_er.PERGAMINO, description="Estilo", layout=W.Layout(width="360px"))
+    est_d = W.HTML(f"<small>{_er.descripcion(est.value)}</small>")
+    est.observe(lambda c: setattr(est_d, "value", f"<small>{_er.descripcion(c['new'])}</small>"), names="value")
     cos = W.IntSlider(value=8, min=0, max=16, description="Bahías y cabos", style={"description_width": "90px"})
     agu = W.Checkbox(value=True, description="Rotular lagunas, lagos y presas", indent=False)
     aut = W.Text(value="Elaboración: @Elisaury Suárez", description="Autoría", layout=W.Layout(width="520px"))
@@ -64,7 +68,7 @@ def mostrar(carpeta="salidas_cartel"):
         try:
             with contextlib.redirect_stdout(buf):
                 ruta = generar_una(prov.value, lim.value, tit.value.strip() or None, sub.value.strip() or None, aut.value.strip(),
-                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value)
+                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value, est.value)
             barra.bar_style = "success"; prog(1, "listo")
             with salida:
                 from PIL import Image
@@ -82,6 +86,6 @@ def mostrar(carpeta="salidas_cartel"):
             btn.disabled = False
 
     btn.on_click(correr)
-    ui = W.VBox([prov, dem, tit, sub, cim, par, cos, agu, aut, ayuda, btn, barra, estado, registro, salida])
+    ui = W.VBox([prov, dem, est, est_d, tit, sub, cim, par, cos, agu, aut, ayuda, btn, barra, estado, registro, salida])
     display(ui)
     return ui

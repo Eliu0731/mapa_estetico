@@ -8,6 +8,9 @@ from common import *
 
 SUAVE = os.environ.get("SUAVE") == "1"
 MEJORAS = os.environ.get("MEJORAS") == "1"   # texture shading + relieve de contexto gris-azulado        # ajustes del artículo "menos Blender-y"
+import estilos_relieve
+EST = estilos_relieve.parametros(os.environ.get("ESTILO_REL", "")) if os.environ.get("ESTILO") == "tz" else None   # None = estilo por defecto (pergamino verde)
+if EST: print("estilo de relieve:", os.environ.get("ESTILO_REL"))
 dem = np.load(f"{D}/dem.npy").astype(np.float32)
 tx0, ty0, tx1, ty1 = map(int, open(f"{D}/dem_origin.txt").read().split())
 H, W = dem.shape
@@ -31,6 +34,7 @@ w = np.clip(1 - _sl / 3.0, 0, 1) ** 1.5          # en llanos usa más suavizado 
 z = z_s * (1 - w) + z_b * w
 del z_s, z_b, _gy, _gx, _sl, w; gc.collect()
 ex = float(os.environ.get('EX', 0)) or ((2.0 if SUAVE else 3.4) if ESTILO == 'tz' else 2.6)               # exageración vertical
+if EST: ex *= EST['ex']
 gy, gx = np.gradient(z * ex, pix_m)
 slope = np.arctan(np.hypot(gx, gy))
 aspect = np.arctan2(-gx, gy)                      # 0 = norte, hacia donde baja la pendiente
@@ -42,7 +46,7 @@ def shade(az_deg, alt_deg):
 
 # luz principal NO (315°) + relleno suave por N y O (estilo Tanaka/Imhof)
 hs = 0.55 * shade(315, 38) + 0.25 * shade(350, 45) + 0.20 * shade(270, 40)
-hs = (hs - 0.5) * ((1.30 if SUAVE else 1.95) if ESTILO == 'tz' else 1.55) + 0.5
+hs = (hs - 0.5) * (EST['hs'] if EST else ((1.30 if SUAVE else 1.95) if ESTILO == 'tz' else 1.55)) + 0.5
 del slope, aspect; gc.collect()
 
 # --- luz híbrida: sombreado de Blender (Cycles) mezclado con el sombreado numérico ---
@@ -86,7 +90,7 @@ stops_calida = [(0, (0.64, 0.60, 0.40)), (120, (0.69, 0.60, 0.38)), (400, (0.73,
 stops_tz = [(0, (0.80, 0.69, 0.43)), (350, (0.80, 0.67, 0.41)), (600, (0.74, 0.65, 0.37)), (800, (0.56, 0.63, 0.31)),
          (1100, (0.38, 0.57, 0.27)), (1600, (0.28, 0.49, 0.24)), (2200, (0.34, 0.47, 0.27)), (2600, (0.60, 0.58, 0.38)),
          (3100, (0.89, 0.83, 0.67))]
-stops = stops_tz if ESTILO == 'tz' else (stops_calida if CALIDA else stops_fria)
+stops = EST['stops'] if EST else (stops_tz if ESTILO == 'tz' else (stops_calida if CALIDA else stops_fria))
 _ts = float(os.environ.get('TINT_SCALE', 1.0))                       # <1 comprime la rampa de color hacia cotas bajas
 stops = [(e * _ts, c) for e, c in stops]
 el = np.clip(ndi.gaussian_filter(dem, 3), 0, None)
@@ -99,7 +103,9 @@ del el; gc.collect()
 # valles húmedos más verdes y oscuros, solana más ocre (variación sutil)
 valley = np.clip(-ao, 0, 1)[..., None]
 _vc = np.array([0.34, 0.27, 0.12] if CALIDA else [0.20, 0.35, 0.20], np.float32)   # valles: pardo oliva (cálida) / verde (fría)
-tint = tint * (1 - 0.25 * valley) + _vc * 0.25 * valley
+if EST: _vc = np.array(EST['valle'], np.float32)
+_vk = EST['valle_k'] if EST else 0.25
+tint = tint * (1 - _vk * valley) + _vc * _vk * valley
 
 if MEJORAS:
     # Texture shading (Brandli): filtro fraccional |k|^a sobre el DEM -> realza crestas y detalle fino
@@ -111,13 +117,13 @@ if MEJORAS:
     tex_sh = np.fft.irfft2(_F, s=(H, W)).astype(np.float32); del _F
     _sc = np.percentile(np.abs(tex_sh[::4, ::4]), 97) + 1e-9
     tex_sh = np.clip(tex_sh / _sc, -1, 1)
-    hs = hs + 0.085 * tex_sh * (1 - np.clip(np.abs(hs - 0.5) * 1.2, 0, 0.7))   # menos efecto donde el sombreado ya es extremo
+    hs = hs + (EST['tex'] if EST else 0.085) * tex_sh * (1 - np.clip(np.abs(hs - 0.5) * 1.2, 0, 0.7))   # menos efecto donde el sombreado ya es extremo
     del tex_sh; gc.collect()
-lum = np.clip((0.50 + 0.72 * hs + 0.10 * ao) if SUAVE else (0.28 + 0.98 * hs + (0.26 if ESTILO == 'tz' else 0.18) * ao), 0.05, 1.28)[..., None]
+lum = np.clip((EST['lum'][0] + EST['lum'][1] * hs + EST['lum'][2] * ao) if EST else (0.50 + 0.72 * hs + 0.10 * ao) if SUAVE else (0.28 + 0.98 * hs + (0.26 if ESTILO == 'tz' else 0.18) * ao), 0.05, 1.28)[..., None]
 rgb = np.clip(tint * lum * 1.04, 0, 1)
 del tint, lum, hs, valley; gc.collect()
 g = rgb.mean(axis=2, keepdims=True)
-rgb = np.clip(g + (rgb - g) * ((0.88 if SUAVE else 1.0) if ESTILO == 'tz' else (0.80 if CALIDA else 0.85)), 0, 1)        # algo menos de saturación
+rgb = np.clip(g + (rgb - g) * (EST['sat'] if EST else (0.88 if SUAVE else 1.0) if ESTILO == 'tz' else (0.80 if CALIDA else 0.85)), 0, 1)        # algo menos de saturación
 
 # alfa: dentro de la provincia y por encima del nivel del mar
 poly = province()
