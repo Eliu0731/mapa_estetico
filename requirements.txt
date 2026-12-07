@@ -1,0 +1,12 @@
+ml2drender
+httpx
+numpy
+scipy
+pillow
+mapbox-vector-tile
+matplotlib
+pyogrio
+shapely>=2
+pyproj
+pandas
+ipywidgets
