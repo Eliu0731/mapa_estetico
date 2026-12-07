@@ -10,6 +10,9 @@ import numpy as np
 GEONAMES = "https://download.geonames.org/export/dump/DO.zip"
 # Correcciones verificadas (GeoNames sitúa Pico Duarte ~1,7 km fuera de su cima; las alturas oficiales vienen de fuentes publicadas)
 CORRECCIONES = {"Pico Duarte": (19.02306, -70.99806, 3098), "Loma La Pelona": (None, None, 3094), "Loma La Rucilla": (None, None, 3049)}
+# Lomas que se rotulan siempre que caigan dentro de la provincia: (nombre, lat, lon); la cima se ajusta al punto más alto del DEM a <500 m y la altura sale del DEM.
+# Sirve para nombres locales que GeoNames trae con otro nombre principal (p. ej. «Loma del Viento» = «Loma Come Gente», Valverde).
+FORZADAS = [("Loma Come Gente", 19.5032, -70.9640)]
 GENERICOS = r"^(?:Cordillera|Sierra|Serran|Macizo|Valle|Llano|Sabana)"
 
 
@@ -164,7 +167,7 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
     return n
 
 
-def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8):
+def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8, cimas_manuales=None):
     """Calcula y guarda los rótulos extra. Devuelve (n_cimas, n_parajes). Requiere que ya existan data/<slug>.geojson y data_<slug>/dem.npy."""
     import common
     from shapely.geometry import shape, Point
@@ -202,12 +205,21 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
         if any(not (r[2] < q[0] or r[0] > q[2] or r[3] < q[1] or r[1] > q[3]) for q in occ): return False
         return not any((px, py) != propio and r[0] - 8 < px < r[2] + 8 and r[1] - 8 < py < r[3] + 8 for px, py in pts)
     out = []
-    def poner(txt, lon, lat, fs, kind):
+    def libre_sin_pts(r):
+        if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < 0.19 * H or r[3] > 0.965 * H: return False
+        return not any(not (r[2] < q[0] or r[0] > q[2] or r[3] < q[1] or r[1] > q[3]) for q in occ)
+    def poner(txt, lon, lat, fs, kind, forzar=False):
         x, y = cpx(lon, lat)
         for a in ("left", "right", "top", "bottom"):
             r = rect(x, y, txt, fs, a)
             if libre(r, (x, y)):
                 occ.append(r); pts.append((x, y)); out.append([txt, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a}]); return True
+        if forzar:                                                 # cima pedida por nombre: se tolera un poblado pequeño cerca y un roce de unos px con otro rótulo
+            for t_ in (txt, txt.split("\n")[0]):                    # con altura; si no cabe, solo el nombre
+                for a in ("left", "right", "top", "bottom"):
+                    r = rect(x, y, t_, fs, a); rs = (r[0] + 12, r[1] + 10, r[2] - 12, r[3] - 10)
+                    if libre_sin_pts(rs):
+                        occ.append(r); pts.append((x, y)); out.append([t_, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a}]); return True
         return False
     # -------- lagunas, lagos y presas (GeoNames) anclados al polígono de agua de OpenFreeMap --------
     na = 0
@@ -280,15 +292,26 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
                 if not len(f): continue
                 la, lo = float(f.iloc[0].lat), float(f.iloc[0].lon)
             if Point(lo, la).within(zona): cand.append((float(el) + 1e4, nom, la, lo, float(el)))
+        forz = []                                                  # cimas forzadas (lista interna + las que pase el usuario): se ajustan al máximo local del DEM
+        for nom, la, lo in list(FORZADAS) + [tuple(m[:3]) for m in (cimas_manuales or [])]:
+            if not Point(lo, la).within(zona) or _norm(nom) in exn: continue
+            x0f, y0f = common.world_px(lo, la); i0f = int(y0f - ty0 * common.TILE); j0f = int(x0f - tx0 * common.TILE); rr = max(2, int(500 / m_px))
+            w_ = dem[max(0, i0f - rr):i0f + rr + 1, max(0, j0f - rr):j0f + rr + 1]
+            if w_.size and np.isfinite(w_).any():
+                a_, b_ = np.unravel_index(int(np.nanargmax(w_)), w_.shape)
+                lo, la = common.px_world(tx0 * common.TILE + max(0, j0f - rr) + b_, ty0 * common.TILE + max(0, i0f - rr) + a_)
+                forz.append((nom, la, lo, float(np.nanmax(w_))))
+        cand = [c_ for c_ in cand if not any(math.hypot(*[(v1 - v2) * k for v1, v2, k in ((c_[3], f[2], 102000), (c_[2], f[1], 110574))]) < 800 for f in forz)]   # GeoNames ya trae esa loma con otro nombre
+        for nom, la, lo, el in forz: cand.append((el + 2e4, nom, la, lo, el))
         cand.sort(key=lambda t: -t[0]); sel = [(float(p[0]), p[2], p[3]) for p in []]
         puestos = [(x, y) for x, y in pts]; sep = sep_cimas_km * 1000 / m_px
         for t in cand:
             if nc >= n_cimas: break
             e, nom, la, lo = t[0], t[1], t[2], t[3]; el = t[4] if len(t) > 4 else e
             x, y = cpx(lo, la)
-            famosa = nom in CORRECCIONES
+            famosa = nom in CORRECCIONES or any(nom == f[0] for f in forz)
             if not famosa and any(math.hypot(x - a, y - b) < sep for a, b in puestos): continue
-            if poner(f"{nom}\n{int(round(el))}", lo, la, 34, "xpeak"): nc += 1; puestos.append((x, y))
+            if poner(f"{nom}\n{int(round(el))}", lo, la, 34, "xpeak", forzar=famosa): nc += 1; puestos.append((x, y))
             elif verbose: print("  cima sin sitio:", nom)
     # -------- parajes (selección repartida: se va eligiendo el que más lejos queda de lo ya puesto) --------
     nv = 0

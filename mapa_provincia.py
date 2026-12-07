@@ -181,7 +181,7 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
 
 def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, lienzo=None,
             etiquetas=None, mostrar=True, mejoras=True, reusar=True, dem="terrarium", luz_blender=False, luz_mezcla=0.6, limites=None, titulo=None, escala=None,
-            cimas=12, parajes=40, aguas=True, costa=8, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None):
+            cimas=12, parajes=40, aguas=True, costa=8, cimas_manuales=None, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None):
     """Genera el cartel de `provincia`. Devuelve la ruta del JPG.
 
     mejoras    True: texture shading, contexto gris-azulado, halo adaptativo y wobble sutil (consejos de somethingaboutmaps).
@@ -194,6 +194,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     parajes    n.º de poblados/parajes extra (GeoNames) que no trae OSM; 0 = ninguno.
     aguas      True: rotula lagunas, lagos y presas con nombre (GeoNames) que OSM trae sin rótulo, p. ej. Laguna Redonda y Laguna Limón.
     costa      n.º máximo de bahías, golfos, ensenadas, cabos, puntas e islas (GeoNames) que se rotulan sobre el mar; 0 = ninguno.
+    cimas_manuales lomas que se rotulan sí o sí si caen en la provincia: [(nombre, lat, lon), ...]; la cima se ajusta al punto más alto del DEM a <500 m. Ya incluye «Loma Come Gente» (Valverde).
     elaboracion texto de autoría abajo a la derecha (p. ej. "Elaboración: @Elisaury Suárez"); None = sin créditos.
     fuentes    líneas de fuentes bajo la autoría; None = por defecto (DEM, OSM/OpenFreeMap, GeoNames y límites IGN u OSM según `limites`).
     progreso   función f(fraccion 0-1, texto) para barras de progreso.
@@ -286,7 +287,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     _p(0.25, "cimas, parajes y aguas")
     try:
         import extras_auto, importlib as _il; _il.reload(extras_auto)
-        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0))
+        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0), cimas_manuales=cimas_manuales)
     except Exception as e:
         print("aviso: no se pudieron añadir cimas/parajes extra:", repr(e)[:200])
     # 4) relieve, mar y capa de etiquetas (primero las etiquetas: el rótulo del mar se coloca después, en un hueco libre)
