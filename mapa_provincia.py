@@ -111,12 +111,16 @@ def descargar_limite(nombre, destino):
 
 # ------------------------------------------------------------------ pasos
 def _paso(script, env, *args):
-    r = subprocess.run([sys.executable, "-I", os.path.join(AQUI, script), *args], env=env,
-                       capture_output=True, text=True)
-    if r.returncode:
-        print(r.stdout[-1500:], r.stderr[-3000:])
+    """Ejecuta un script del paquete mostrando su salida en vivo (así el panel y la consola enseñan qué está haciendo)."""
+    p = subprocess.Popen([sys.executable, "-u", "-I", os.path.join(AQUI, script), *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    lineas = []
+    for ln in p.stdout:
+        ln = ln.rstrip()
+        if ln: lineas.append(ln); print(ln, flush=True)
+    if p.wait():
+        print("\n".join(lineas[-30:]))
         raise SystemExit(f"falló {script}")
-    return (r.stdout.strip().splitlines() or [""])[-1]
+    return (lineas or [""])[-1]
 
 
 def _limpiar_rotulo_auto_antiguo(lf):
@@ -177,7 +181,7 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
 
 def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, lienzo=None,
             etiquetas=None, mostrar=True, mejoras=True, reusar=True, dem="terrarium", luz_blender=False, luz_mezcla=0.6, limites=None, titulo=None, escala=None,
-            cimas=12, parajes=40, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None):
+            cimas=12, parajes=40, aguas=True, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None):
     """Genera el cartel de `provincia`. Devuelve la ruta del JPG.
 
     mejoras    True: texture shading, contexto gris-azulado, halo adaptativo y wobble sutil (consejos de somethingaboutmaps).
@@ -188,6 +192,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     escala     None = barra de escala colocada sola, sin chocar con provincia, rótulos ni etiquetas; (fx, fy) = posición manual (fracción del lienzo).
     cimas      n.º de cimas con altitud que se añaden a las de OSM (GeoNames + DEM); 0 = ninguna.
     parajes    n.º de poblados/parajes extra (GeoNames) que no trae OSM; 0 = ninguno.
+    aguas      True: rotula lagunas, lagos y presas con nombre (GeoNames) que OSM trae sin rótulo, p. ej. Laguna Redonda y Laguna Limón.
     elaboracion texto de autoría abajo a la derecha (p. ej. "Elaboración: @Elisaury Suárez"); None = sin créditos.
     fuentes    líneas de fuentes bajo la autoría; None = por defecto (DEM, OSM/OpenFreeMap, GeoNames y límites IGN u OSM según `limites`).
     progreso   función f(fraccion 0-1, texto) para barras de progreso.
@@ -277,10 +282,10 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     print(f"cota p99 {p99:.0f} m -> EX {env['EX']}, TINT_SCALE {env['TINT_SCALE']}, mar: {'sí' if hay_mar else 'no'}")
 
     # 3b) cimas y parajes que OSM no trae
-    _p(0.25, "cimas y parajes")
+    _p(0.25, "cimas, parajes y aguas")
     try:
         import extras_auto, importlib as _il; _il.reload(extras_auto)
-        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes)
+        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas)
     except Exception as e:
         print("aviso: no se pudieron añadir cimas/parajes extra:", repr(e)[:200])
     # 4) relieve, mar y capa de etiquetas (primero las etiquetas: el rótulo del mar se coloca después, en un hueco libre)
@@ -340,7 +345,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
         if fuentes is None:
             _lim = "IGN (Instituto Geográfico Nacional, RD)" if limites else "© colaboradores de OpenStreetMap"
             fuentes = [f"Límites: {_lim}  ·  DEM: {_dem_nombre}",
-                       "Toponimia: © OpenStreetMap vía OpenFreeMap  ·  Cimas y parajes: GeoNames"]
+                       "Toponimia: © OpenStreetMap vía OpenFreeMap  ·  Cimas, parajes y aguas: GeoNames"]
         env["FUENTES"] = "|".join(fuentes)
     if titulo_pequeno:
         env["TITLE_SMALL"] = titulo_pequeno

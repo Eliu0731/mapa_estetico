@@ -1,6 +1,7 @@
 """Cimas y parajes que faltan en el mapa (OSM los trae incompletos): se añaden desde GeoNames y se les lee la altitud del DEM.
 
-Escribe  <trabajo>/data/<slug>_labels_extra.json  con rótulos de tipo xpeak / xvill (posición lon/lat), que render_tz.py dibuja.
+Escribe  <trabajo>/data/<slug>_labels_extra.json  con rótulos de tipo xpeak / xvill / xagua (posición lon/lat), que render_tz.py dibuja.
+xagua = lagunas, lagos y presas con nombre (GeoNames) que OSM trae sin rótulo: el nombre se ancla al polígono de agua de OpenFreeMap más cercano.
 Se colocan sin pisar los rótulos que OSM ya dibuja (se leen de las teselas de OpenFreeMap) ni los puntos de otros lugares.
 """
 import os, io, re, json, math, gzip, zipfile, unicodedata
@@ -53,13 +54,56 @@ def _osm_existentes(common, g, cx, cy, W, H, url_base):
     return list(out.values())
 
 
-def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True):
+def _osm_aguas(common, cx, cy, W, H, url_base):
+    """Polígonos de lagos/embalses de OpenFreeMap (px del lienzo, unidos entre teselas) y nombres de agua que OSM ya rotula: ([Polygon], [(nombre, x, y)])."""
+    import httpx
+    import mapbox_vector_tile as mvt
+    from shapely.geometry import shape as _shape, Point
+    from shapely.ops import unary_union
+    z = 12; x0, y0 = cx - W / 2, cy - H / 2; piezas, nombres = [], []
+    with httpx.Client(timeout=60, follow_redirects=True) as c:
+        for tx in range(int((x0 - 256) // 512), int((x0 + W + 256) // 512) + 1):
+            for ty in range(int((y0 - 256) // 512), int((y0 + H + 256) // 512) + 1):
+                try: r = c.get(f"{url_base}{z}/{tx}/{ty}.pbf")
+                except Exception: continue
+                if r.status_code != 200: continue
+                d = r.content
+                try: d = gzip.decompress(d)
+                except Exception: pass
+                t = mvt.decode(d)
+                def cv(pt): return (tx * 512 + pt[0] / 4096 * 512 - x0, (ty + 1) * 512 - pt[1] / 4096 * 512 - y0)
+                for f in t.get("water", {}).get("features", []):
+                    if f["properties"].get("class") != "lake" or f["geometry"]["type"] not in ("Polygon", "MultiPolygon"): continue
+                    polys = [f["geometry"]["coordinates"]] if f["geometry"]["type"] == "Polygon" else f["geometry"]["coordinates"]
+                    for pg in polys:
+                        try:
+                            q = _shape({"type": "Polygon", "coordinates": [[cv(p) for p in ring] for ring in pg]}).buffer(0.6)
+                            if not q.is_empty: piezas.append(q)
+                        except Exception: pass
+                for f in t.get("water_name", {}).get("features", []):
+                    nm = f["properties"].get("name:es") or f["properties"].get("name")
+                    if nm and f["geometry"]["type"] == "Point":
+                        px, py = f["geometry"]["coordinates"]; nombres.append((nm, tx * 512 + px / 4096 * 512 - x0, (ty + 1) * 512 - py / 4096 * 512 - y0))
+    if not piezas: return [], nombres
+    u = unary_union(piezas).buffer(-0.6)
+    return [g for g in (list(u.geoms) if u.geom_type == "MultiPolygon" else [u]) if not g.is_empty], nombres
+
+
+def _linea_nombre(nm):
+    """Parte un nombre largo en dos líneas (Laguna / Redonda)."""
+    nm = re.sub(r"\s+", " ", str(nm)).strip()
+    if len(nm) <= 13 or " " not in nm: return nm
+    pal = nm.split(" "); mejor = min(range(1, len(pal)), key=lambda i: abs(len(" ".join(pal[:i])) - len(" ".join(pal[i:]))))
+    return " ".join(pal[:mejor]) + "\n" + " ".join(pal[mejor:])
+
+
+def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True):
     """Calcula y guarda los rótulos extra. Devuelve (n_cimas, n_parajes). Requiere que ya existan data/<slug>.geojson y data_<slug>/dem.npy."""
     import common
     from shapely.geometry import shape, Point
     lf = f"{work}/data/{slug}_labels_extra.json"
     if os.path.exists(lf): os.remove(lf)
-    if n_cimas <= 0 and n_parajes <= 0: return 0, 0
+    if n_cimas <= 0 and n_parajes <= 0 and not aguas: return 0, 0
     g = shape(common.province()); cx, cy, W, H = common.view_rect(); D = f"{work}/data_{slug}"
     zona = g.buffer(0.0008)                                             # ~90 m: cimas de frontera quedan dentro aunque el límite difiera un poco
     url_base = re.search(r"https://tiles\.openfreemap\.org/planet/[^/]+/", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "render_tz.py")).read()).group(0)
@@ -98,6 +142,53 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
             if libre(r, (x, y)):
                 occ.append(r); pts.append((x, y)); out.append([txt, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a}]); return True
         return False
+    # -------- lagunas, lagos y presas (GeoNames) anclados al polígono de agua de OpenFreeMap --------
+    na = 0
+    if aguas:
+        try:
+            lagos, wn = _osm_aguas(common, cx, cy, W, H, url_base)
+            for nm, x, y in wn:                                    # lo que OSM ya rotula: no repetir y reservar su sitio
+                exn.add(_norm(nm)); occ.append((x - 0.31 * 36 * len(nm), y - 24, x + 0.31 * 36 * len(nm), y + 24)); pts.append((x, y))
+            ya_osm = [Point(x, y) for _, x, y in wn]
+            amin = (80000 / m_px ** 2)                             # mínimo ~0,08 km²
+            ga = gn[((gn.fclass == "H") & gn.fcode.isin(["LK", "LKS", "LKI", "LKN", "LGN", "RSV", "MRSH", "PND", "PNDI"])
+                     & gn.name.astype(str).str.contains(r"^(?:Laguna|Lago|Lagunas|Embalse|Presa|Charca|Ci[eé]naga)", case=False, regex=True))
+                    | ((gn.fclass == "S") & (gn.fcode == "DAM") & gn.name.astype(str).str.contains(r"^(?:Presa|Embalse)", case=False, regex=True))]
+            prio = {"LK": 0, "LKS": 0, "LGN": 0, "LKN": 0, "LKI": 1, "RSV": 1, "DAM": 2, "MRSH": 3, "PND": 3, "PNDI": 3}
+            asign = {}                                             # índice de polígono -> (prioridad, distancia, nombre)
+            for _, r in ga.iterrows():
+                x, y = cpx(r.lon, r.lat); pt = Point(x, y); nm = str(r["name"])
+                if _norm(nm) in exn: continue
+                tope = (1800 if r.fcode == "DAM" else 1100) / m_px
+                cand = [(pt.distance(pg), i) for i, pg in enumerate(lagos) if pg.area >= amin and pt.distance(pg) <= tope]
+                if not cand: continue
+                dist, i = min(cand)
+                if any(lagos[i].distance(q) < 36 for q in ya_osm): continue          # OSM ya lo rotula
+                clave = (0 if r.fcode == "DAM" and re.match(r"(?i)presa", nm) else 1, prio.get(r.fcode, 3), dist)
+                if i not in asign or clave < asign[i][0]: asign[i] = (clave, nm)
+            for i in sorted(asign, key=lambda k: -lagos[k].area):
+                pg = lagos[i]; nm = asign[i][1]; txt = _linea_nombre(nm)
+                fs = 36 if pg.area > 6e4 else 32; lines = txt.split("\n")
+                w = 0.60 * fs * max(len(l) for l in lines) + 10; h = fs * 1.25 * len(lines)
+                c0 = pg.representative_point() if not pg.centroid.within(pg) else pg.centroid
+                x0_, y0_, x1_, y1_ = pg.bounds; pos = []
+                if (x1_ - x0_) >= w * 1.05 and (y1_ - y0_) >= h * 1.4:   # cabe dentro
+                    pos.append(("center", c0.x, c0.y, (c0.x - w / 2, c0.y - h / 2, c0.x + w / 2, c0.y + h / 2)))
+                o = 8; yy = c0.y
+                try:                                                   # borde real del agua a la altura del centro (no el de la caja)
+                    from shapely.geometry import LineString
+                    seg = pg.intersection(LineString([(x0_ - 1, yy), (x1_ + 1, yy)])); x0_h, x1_h = seg.bounds[0], seg.bounds[2]
+                except Exception: x0_h, x1_h = x0_, x1_
+                pos += [("left", x1_h + o, yy, (x1_h + o, yy - h / 2, x1_h + o + w, yy + h / 2)), ("right", x0_h - o, yy, (x0_h - o - w, yy - h / 2, x0_h - o, yy + h / 2)),
+                        ("bottom", c0.x, y0_ - o, (c0.x - w / 2, y0_ - o - h, c0.x + w / 2, y0_ - o)), ("top", c0.x, y1_ + o, (c0.x - w / 2, y1_ + o, c0.x + w / 2, y1_ + o + h))]
+                for a, x, y, r in pos:
+                    if libre(r, (x, y)):
+                        occ.append(r); lon, lat = common.px_world(x + cx - W / 2, y + cy - H / 2)
+                        out.append([txt, 0, 0, "xagua", 0, {"ll": [lon, lat], "anchor": a, "size": fs}]); na += 1; break
+                else:
+                    if verbose: print("  agua sin sitio:", nm)
+        except Exception as e:
+            if verbose: print("aviso: rótulos de lagunas/presas omitidos:", repr(e)[:160])
     # -------- cimas --------
     nc = 0
     if n_cimas > 0:
@@ -144,5 +235,5 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
                 if poner(nombres[i], float(pp.iloc[i].lon), float(pp.iloc[i].lat), 28, "xvill"):
                     nv += 1; dmin = np.minimum(dmin, np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1]))
     json.dump(out, open(lf, "w"), ensure_ascii=False)
-    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes (ya había {len(ex)} de OSM)")
+    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes, {na} lagunas/presas (ya había {len(ex)} de OSM)")
     return nc, nv

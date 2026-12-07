@@ -169,6 +169,12 @@ style = {
         {"id": "lake-lbl", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "lake"],
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": 36, "text-letter-spacing": 0.1, "text-allow-overlap": True},
          "paint": {"text-color": "#27427a", "text-halo-color": "rgba(236,238,236,0.7)", "text-halo-width": 3}},
+        # lagunas, lagos y presas con nombre (GeoNames) sobre/junto al polígono de agua
+        *[{"id": f"x-agua-{a}", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xagua"], ["==", ["get", "anc"], a]],
+           "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": ["coalesce", ["get", "sz"], 34], "text-letter-spacing": 0.1, "text-anchor": a,
+                      "text-offset": off, "text-max-width": 18, "text-allow-overlap": True},
+           "paint": {"text-color": "#27427a", "text-halo-color": "rgba(236,238,236,0.75)", "text-halo-width": 3}}
+          for a, off in (("center", [0, 0]), ("left", [0.3, 0]), ("right", [-0.3, 0]), ("top", [0, 0.3]), ("bottom", [0, -0.3]))],
         *[{"id": f"{k}-{a}", "type": "symbol", "source": "extras",
            "filter": ["all", ["==", ["get", "k"], k], ["==", ["get", "anc"], a]],
            "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": (34 if k == "islet" else 36),
@@ -209,7 +215,7 @@ elif CAPA == "etiquetas":
     style["layers"] = [l for l in style["layers"] if l["type"] in _SYM and l["id"] not in _EN_BASE]
     if MEJORAS:                                     # sin halo propio: lo resuelve el halo adaptativo
         for l in style["layers"]:
-            if l["id"] in ("lbl-river", "lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak-lbl", "x-vill-lbl")):
+            if l["id"] in ("lbl-river", "lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak-lbl", "x-vill-lbl", "x-agua")):
                 l["paint"]["text-halo-width"] = 0
 
 async def main():

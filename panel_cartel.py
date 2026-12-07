@@ -15,7 +15,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
 def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboracion="Elaboración: @Elisaury Suárez",
-                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium"):
+                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True):
     """Genera una provincia y devuelve la ruta del JPG. `limites`: "IGN" o "OSM"."""
     from mapa_provincia import generar, _slug
     os.makedirs(carpeta, exist_ok=True)
@@ -24,7 +24,7 @@ def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboraci
     salida = os.path.join(carpeta, f"cartel_{_slug(provincia)}_{sufijo}.jpg")
     return generar(provincia, salida=salida, trabajo=os.path.join("trabajo", f"{_slug(provincia)}_{sufijo}"), limites=lim,
                    titulo=titulo or None, subtitulo=subtitulo or None, elaboracion=elaboracion or None, cimas=int(cimas),
-                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem)
+                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas))
 
 
 def mostrar(carpeta="salidas_cartel"):
@@ -36,24 +36,34 @@ def mostrar(carpeta="salidas_cartel"):
     par = W.IntSlider(value=40, min=0, max=100, description="Parajes extra", style={"description_width": "90px"})
     dem = W.Dropdown(options=[("GEM-15 de Google (15 m)", "gem15"), ("AWS Terrarium (SRTM, ~30 m)", "terrarium"), ("Copernicus GLO-30 (30 m)", "cop30")],
                      value="terrarium", description="Relieve", layout=W.Layout(width="360px"))
+    agu = W.Checkbox(value=True, description="Rotular lagunas, lagos y presas", indent=False)
     aut = W.Text(value="Elaboración: @Elisaury Suárez", description="Autoría", layout=W.Layout(width="520px"))
     ayuda = W.HTML("<small>Las fuentes (DEM, límites, toponimia) se escriben solas bajo la autoría según el origen de los límites. "
                    "Deja «Autoría» vacío para no poner créditos.</small>")
     btn = W.Button(description="Generar mapa", button_style="success", icon="map")
     barra = W.FloatProgress(value=0, min=0, max=1, description="", bar_style="info", layout=W.Layout(width="520px"))
     estado = W.HTML("")
+    registro = W.HTML("", layout=W.Layout(width="760px"))
     salida = W.Output()
 
     def prog(f, t=""):
         barra.value = max(0, min(1, f)); estado.value = f"<b>{int(f * 100)} %</b> · {t}"
 
+    class _Vivo(io.StringIO):
+        """Guarda la salida y muestra las últimas líneas en vivo bajo la barra."""
+        def write(self, t):
+            n = super().write(t)
+            ult = [l for l in self.getvalue().splitlines() if l.strip()][-4:]
+            registro.value = "<pre style='font-size:11px;margin:2px 0'>" + "\n".join(l[:150].replace("<", "&lt;") for l in ult) + "</pre>"
+            return n
+
     def correr(_):
-        btn.disabled = True; barra.bar_style = "info"; prog(0, "iniciando"); salida.clear_output()
-        buf = io.StringIO()
+        btn.disabled = True; barra.bar_style = "info"; prog(0, "iniciando"); salida.clear_output(); registro.value = ""
+        buf = _Vivo()
         try:
             with contextlib.redirect_stdout(buf):
                 ruta = generar_una(prov.value, lim.value, tit.value.strip() or None, sub.value.strip() or None, aut.value.strip(),
-                                   cim.value, par.value, carpeta, prog, False, dem.value)
+                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value)
             barra.bar_style = "success"; prog(1, "listo")
             with salida:
                 from PIL import Image
@@ -71,6 +81,6 @@ def mostrar(carpeta="salidas_cartel"):
             btn.disabled = False
 
     btn.on_click(correr)
-    ui = W.VBox([prov, dem, tit, sub, cim, par, aut, ayuda, btn, barra, estado, salida])
+    ui = W.VBox([prov, dem, tit, sub, cim, par, agu, aut, ayuda, btn, barra, estado, registro, salida])
     display(ui)
     return ui
