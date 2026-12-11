@@ -141,7 +141,7 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
         cl = _COSTA[r.fcode][0]
         if cupo[cl] <= 0: continue
         px_, py_ = cpx(r.lon, r.lat)
-        if not (0 < px_ < W and (0.19 * H < py_ < H or (not 0.27 * W - 250 < px_ < 0.73 * W + 250 and 0.03 * H < py_ < H))): continue
+        if not (0 < px_ < W and 0.03 * H < py_ < H): continue
         if any(math.hypot(px_ - a, py_ - b) < 3500 / m_px for a, b in usados): continue
         fs = _TAM[cl]; txt = _linea_nombre(str(r["name"]))
         sp = 0.18 if cl == "bay" else 0.14 if cl == "cape" else 0.06
@@ -170,7 +170,7 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
     return n
 
 
-def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8, cimas_manuales=None):
+def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8, cimas_manuales=None, zona_titulo=None):
     """Calcula y guarda los rótulos extra. Devuelve (n_cimas, n_parajes). Requiere que ya existan data/<slug>.geojson y data_<slug>/dem.npy."""
     import common
     from shapely.geometry import shape, Point
@@ -193,6 +193,7 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
     gn = gn[[Point(a, c).within(zona) for a, c in zip(gn.lon, gn.lat)]].copy()
     # -------- espacio ocupado por lo que OSM ya dibuja --------
     occ, pts = [], []
+    if zona_titulo: occ.append(tuple(zona_titulo))                       # título, subtítulo y rótulo pequeño reales (medidos como los dibuja post_tz): nada se coloca debajo
     for nm, lay, cl, lon, lat in ex:
         x, y = cpx(lon, lat); pts.append((x, y))
         if lay == "mountain_peak": occ.append((x + 10, y - 40, x + 14 + 0.58 * 34 * max(len(nm), 5), y + 40))
@@ -203,7 +204,7 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
         lines = txt.split("\n"); w = 0.56 * fs * max(len(l) for l in lines) + 8; h = fs * 1.25 * len(lines)
         return {"left": (x + off, y - h / 2, x + off + w, y + h / 2), "right": (x - off - w, y - h / 2, x - off, y + h / 2),
                 "top": (x - w / 2, y + off * 0.5, x + w / 2, y + off * 0.5 + h)}.get(anc, (x - w / 2, y - off * 0.5 - h, x + w / 2, y - off * 0.5))
-    def tope_y(r): return 0.19 * H if (r[2] > 0.27 * W and r[0] < 0.73 * W) else 0.03 * H      # el título solo ocupa la franja central de arriba
+    def tope_y(r): return 0.03 * H                                                          # el título real va en `occ` (zona_titulo)
     def libre(r, propio):
         if r[0] < 0.01 * W or r[2] > 0.99 * W or r[1] < tope_y(r) or r[3] > 0.965 * H: return False
         if any(not (r[2] < q[0] or r[0] > q[2] or r[3] < q[1] or r[1] > q[3]) for q in occ): return False
@@ -217,13 +218,13 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
         for a in ("left", "right", "top", "bottom"):
             r = rect(x, y, txt, fs, a)
             if libre(r, (x, y)):
-                occ.append(r); pts.append((x, y)); out.append([txt, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a}]); return True
+                occ.append(r); pts.append((x, y)); out.append([txt, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a, **({"force": True} if forzar else {})}]); return True
         if forzar:                                                 # cima pedida por nombre: se tolera un poblado pequeño cerca y un roce de unos px con otro rótulo
             for t_ in (txt, txt.split("\n")[0]):                    # con altura; si no cabe, solo el nombre
                 for a in ("left", "right", "top", "bottom"):
                     r = rect(x, y, t_, fs, a); rs = (r[0] + 12, r[1] + 10, r[2] - 12, r[3] - 10)
                     if libre_sin_pts(rs):
-                        occ.append(r); pts.append((x, y)); out.append([t_, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a}]); return True
+                        occ.append(r); pts.append((x, y)); out.append([t_, 0, 0, kind, 0, {"ll": [lon, lat], "anchor": a, "force": True}]); return True
         return False
     # -------- lagunas, lagos y presas (GeoNames) anclados al polígono de agua de OpenFreeMap --------
     na = 0

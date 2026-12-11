@@ -62,7 +62,7 @@ for _lf in (f"{WORK}/data/{MUNI}_labels_auto.json", f"{WORK}/data/{MUNI}_labels_
         for _it in json.load(open(_lf)):
             t_, fx_, fy_, k_, rot_ = _it[:5]
             _opt = _it[5] if len(_it) > 5 else {}
-            extras["features"].append(feat(t_, (_opt["ll"] if "ll" in _opt else at(fx_, fy_)), k=k_, rot=rot_, anc=_opt.get("anchor", "left"), **({"sz": _opt["size"]} if "size" in _opt else {})))
+            extras["features"].append(feat(t_, (_opt["ll"] if "ll" in _opt else at(fx_, fy_)), k=k_, rot=rot_, anc=_opt.get("anchor", "left"), **({"sz": _opt["size"]} if "size" in _opt else {}), **({"f": 1} if _opt.get("force") else {})))
 
 # rectángulos (px del lienzo) que ocupan los rótulos grandes: los usa post_tz para no poner la escala encima
 _res = []
@@ -77,14 +77,35 @@ for _f in extras["features"]:
     _res.append([_x - _bw / 2, _y - _bh / 2, _x + _bw / 2, _y + _bh / 2])
 json.dump(_res, open(f"{WORK}/{MUNI}_reservas.json", "w"))
 
+def _sprite():
+    """Puntos de los lugares (negro con aro claro, como los antiguos círculos) como iconos: (png, json). Radio y aro en px."""
+    import io
+    from PIL import Image, ImageDraw
+    defs = {"dot-c": (9, 3.0), "dot-v": (5, 1.8), "dot-p": (6, 2.4)}
+    SS = 8; anchos = {k: 2 * int(math.ceil(r + sw)) + 4 for k, (r, sw) in defs.items()}
+    hmax = max(anchos.values()); atlas = Image.new("RGBA", (sum(anchos.values()), hmax), (0, 0, 0, 0)); meta_ = {}; x = 0
+    for k, (r, sw) in defs.items():
+        n = anchos[k]; im_ = Image.new("RGBA", (n * SS, n * SS), (0, 0, 0, 0)); dd = ImageDraw.Draw(im_); c = n * SS / 2
+        for rr, col in ((r + sw, (244, 236, 210, 255)), (r, (20, 17, 13, 255))):
+            dd.ellipse([c - rr * SS, c - rr * SS, c + rr * SS, c + rr * SS], fill=col)
+        atlas.alpha_composite(im_.resize((n, n), Image.LANCZOS), (x, 0)); meta_[k] = {"x": x, "y": 0, "width": n, "height": n, "pixelRatio": 1}; x += n
+    b = io.BytesIO(); atlas.save(b, "PNG")
+    return b.getvalue(), json.dumps(meta_).encode()
+SPRITE_PNG, SPRITE_JSON = _sprite()
+
 def tiles(name):
     return {"type": "raster", "tiles": [f"local://{name}/{{z}}/{{x}}/{{y}}.png"], "tileSize": 512, "minzoom": ZOOM, "maxzoom": ZOOM}
 
-def lbl(id_, flt, font, size, anchor="left", off=(0.7, 0), upper=False, spacing=0.0, color=INK, halo=3.0, extra=None):
+ANCLAS = ["left", "right", "top", "bottom"]
+
+def lbl(id_, flt, font, size, icon, rad, upper=False, spacing=0.0, color=INK, halo=3.0, extra=None):
+    """Lugar de OSM: punto + nombre en un solo símbolo. MapLibre prueba izquierda/derecha/arriba/abajo y, si ninguna posición cabe sin
+    pisar otro rótulo o punto, oculta el símbolo entero (no quedan puntos huérfanos ni textos sobre otros puntos)."""
     if CAPA == "etiquetas" and MEJORAS:
         halo = halo * 0.55                          # halo fino (tapa los puntos bajo el texto); el halo adaptativo lo completa post_tz
-    layout = {"text-field": (["upcase", NAME] if upper else NAME), "text-font": font, "text-size": size,
-              "text-anchor": anchor, "text-offset": list(off), "text-max-width": 8, "text-letter-spacing": spacing}
+    layout = {"text-field": (["upcase", NAME] if upper else NAME), "text-font": font, "text-size": size, "icon-image": icon,
+              "text-variable-anchor": ANCLAS, "text-radial-offset": rad, "text-justify": "auto", "text-max-width": 8, "text-letter-spacing": spacing,
+              "icon-padding": 3, "text-padding": 3, "symbol-sort-key": ["coalesce", ["get", "rank"], 99]}
     if extra: layout.update(extra)
     return {"id": id_, "type": "symbol", "source": "omt", "source-layer": "place", "filter": ["all", flt, within_prov],
             "layout": layout, "paint": {"text-color": color, "text-halo-color": HALO, "text-halo-width": halo}}
@@ -94,6 +115,7 @@ CLS = lambda *c: ["in", ["get", "class"], ["literal", list(c)]]
 style = {
     "version": 8,
     "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    "sprite": "local://sprite",
     "sources": {
         "relief": tiles("relief"),
         "shadow": tiles("shadow"),
@@ -133,16 +155,6 @@ style = {
         *([{"id": "ctx", "type": "raster", "source": "ctx", "paint": {"raster-resampling": "linear"}}] if MEJORAS else []),
         *([] if NOSEA else [{"id": "sea", "type": "raster", "source": "sea", "paint": {"raster-resampling": "linear"}}]),
         {"id": "shadow", "type": "raster", "source": "shadow"},
-        # puntos (negro con aro claro)
-        {"id": "dot-city", "type": "circle", "source": "omt", "source-layer": "place",
-         "filter": ["all", CLS("city", "town"), within_prov],
-         "paint": {"circle-radius": 9, "circle-color": "#14110d", "circle-stroke-color": "#f4ecd2", "circle-stroke-width": 3}},
-        {"id": "dot-village", "type": "circle", "source": "omt", "source-layer": "place",
-         "filter": ["all", CLS("village", "hamlet"), within_prov],
-         "paint": {"circle-radius": 5, "circle-color": "#14110d", "circle-stroke-color": "#f4ecd2", "circle-stroke-width": 1.8}},
-        {"id": "peak-dot", "type": "circle", "source": "omt", "source-layer": "mountain_peak",
-         "filter": ["all", ["has", "name"], within_prov],
-         "paint": {"circle-radius": 6, "circle-color": "#14110d", "circle-stroke-color": "#f4ecd2", "circle-stroke-width": 2.4}},
         # etiquetas
         {"id": "lbl-river", "type": "symbol", "source": "omt", "source-layer": "waterway",
          "filter": ["all", CLS("river"), ["has", "name"]],
@@ -151,11 +163,6 @@ style = {
         {"id": "lbl-water", "type": "symbol", "source": "omt", "source-layer": "water_name", "filter": within_prov,
          "layout": {"text-field": NAME, "text-font": ITA, "text-size": 36, "text-letter-spacing": 0.1, "text-max-width": 7},
          "paint": {"text-color": "#27427a", "text-halo-color": "rgba(236,238,236,0.7)", "text-halo-width": 3}},
-        {"id": "lbl-peak", "type": "symbol", "source": "omt", "source-layer": "mountain_peak",
-         "filter": ["all", ["has", "name"], within_prov],
-         "layout": {"text-field": ["concat", NAME, "\n", ["to-string", ["get", "ele"]]], "text-font": ["Noto Sans Bold"],
-                    "text-size": 34, "text-anchor": "left", "text-offset": [0.8, 0], "text-max-width": 9},
-         "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 3}},
         {"id": "range", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "range"],
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": 62, "text-letter-spacing": 0.45, "text-allow-overlap": True, "text-max-width": 40,
                     "text-rotate": ["get", "rot"], "text-rotation-alignment": "map"},
@@ -184,26 +191,33 @@ style = {
           for k in ("cape", "islet")
           for a, off in (("center", [0, 0]), ("left", [1.0, 0]), ("right", [-1.0, 0]), ("top", [0, 1.3]), ("bottom", [0, -1.3]),
                          ("top-left", [0.4, 1.1]), ("top-right", [-0.4, 1.1]), ("bottom-left", [0.4, -1.1]), ("bottom-right", [-0.4, -1.1]))],
-        # cimas y parajes añadidos (lon/lat), con punto
-        {"id": "x-peak-dot", "type": "circle", "source": "extras", "filter": ["==", ["get", "k"], "xpeak"],
-         "paint": {"circle-radius": 6, "circle-color": "#14110d", "circle-stroke-color": "#f4ecd2", "circle-stroke-width": 2.4}},
-        {"id": "x-vill-dot", "type": "circle", "source": "extras", "filter": ["==", ["get", "k"], "xvill"],
-         "paint": {"circle-radius": 5, "circle-color": "#14110d", "circle-stroke-color": "#f4ecd2", "circle-stroke-width": 1.8}},
-        *[{"id": f"x-peak-lbl-{a}", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xpeak"], ["==", ["get", "anc"], a]],
-           "layout": {"text-field": ["get", "t"], "text-font": BOLD, "text-size": 34, "text-anchor": a, "text-offset": off, "text-max-width": 12, "text-allow-overlap": True},
-           "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 3}}
-          for a, off in (("left", [0.8, 0]), ("right", [-0.8, 0]), ("top", [0, 0.9]), ("bottom", [0, -0.9]))],
-        *[{"id": f"x-vill-lbl-{a}", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xvill"], ["==", ["get", "anc"], a]],
-           "layout": {"text-field": ["get", "t"], "text-font": REG, "text-size": 28, "text-anchor": a, "text-offset": off, "text-max-width": 8, "text-allow-overlap": True},
-           "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 2.6}}
-          for a, off in (("left", [0.7, 0]), ("right", [-0.7, 0]), ("top", [0, 0.8]), ("bottom", [0, -0.8]))],
         {"id": "valle-lbl", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "valle"],
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": 56, "text-letter-spacing": 0.35, "text-allow-overlap": True, "text-max-width": 30,
                     "text-rotate": ["get", "rot"], "text-rotation-alignment": "map"},
          "paint": {"text-color": "#5b4722", "text-halo-color": "rgba(240,232,208,0.55)", "text-halo-width": 3}},
-        lbl("lbl-village", CLS("village", "hamlet"), REG, 28, halo=2.6),
-        lbl("lbl-town", ["==", ["get", "class"], "town"], BOLD, 44, upper=True, spacing=0.06, halo=3.2),
-        lbl("lbl-city", ["==", ["get", "class"], "city"], BOLD, 62, upper=True, spacing=0.09, halo=3.6),
+        # --- lugares y cimas: punto + nombre. MapLibre coloca de abajo arriba de esta lista al revés: ciudades, pueblos, cimas OSM, cimas añadidas, aldeas OSM, parajes añadidos ---
+        {"id": "x-vill", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xvill"], ["!=", ["get", "f"], 1]],
+         "layout": {"text-field": ["get", "t"], "text-font": REG, "text-size": 28, "icon-image": "dot-v", "text-variable-anchor": ANCLAS, "text-radial-offset": 0.5,
+                    "text-justify": "auto", "text-max-width": 8, "icon-padding": 3, "text-padding": 3},
+         "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 2.6}},
+        lbl("lbl-village", CLS("village", "hamlet"), REG, 28, "dot-v", 0.5, halo=2.6),
+        {"id": "x-peak", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xpeak"], ["!=", ["get", "f"], 1]],
+         "layout": {"text-field": ["get", "t"], "text-font": BOLD, "text-size": 34, "icon-image": "dot-p", "text-variable-anchor": ANCLAS, "text-radial-offset": 0.62,
+                    "text-justify": "auto", "text-max-width": 12, "icon-padding": 3, "text-padding": 3},
+         "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 3}},
+        # cimas pedidas por nombre (p. ej. Pico Duarte): siempre se dibujan, en la posición elegida
+        *[{"id": f"x-peak-f-{a}", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xpeak"], ["==", ["get", "f"], 1], ["==", ["get", "anc"], a]],
+           "layout": {"text-field": ["get", "t"], "text-font": BOLD, "text-size": 34, "icon-image": "dot-p", "text-anchor": a, "text-offset": off, "text-max-width": 12,
+                      "text-allow-overlap": True, "icon-allow-overlap": True},
+           "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 3}}
+          for a, off in (("left", [0.8, 0]), ("right", [-0.8, 0]), ("top", [0, 0.9]), ("bottom", [0, -0.9]))],
+        {"id": "lbl-peak", "type": "symbol", "source": "omt", "source-layer": "mountain_peak",
+         "filter": ["all", ["has", "name"], within_prov],
+         "layout": {"text-field": ["concat", NAME, "\n", ["to-string", ["get", "ele"]]], "text-font": BOLD, "text-size": 34, "icon-image": "dot-p",
+                    "text-variable-anchor": ANCLAS, "text-radial-offset": 0.62, "text-justify": "auto", "text-max-width": 9, "icon-padding": 3, "text-padding": 3},
+         "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 3}},
+        lbl("lbl-town", ["==", ["get", "class"], "town"], BOLD, 44, "dot-c", 0.42, upper=True, spacing=0.06, halo=3.2),
+        lbl("lbl-city", ["==", ["get", "class"], "city"], BOLD, 62, "dot-c", 0.34, upper=True, spacing=0.09, halo=3.6),
     ],
 }
 
@@ -215,13 +229,15 @@ elif CAPA == "etiquetas":
     style["layers"] = [l for l in style["layers"] if l["type"] in _SYM and l["id"] not in _EN_BASE]
     if MEJORAS:                                     # sin halo propio: lo resuelve el halo adaptativo
         for l in style["layers"]:
-            if l["id"] in ("lbl-river", "lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak-lbl", "x-vill-lbl", "x-agua")):
+            if l["id"] in ("lbl-river", "lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak", "x-vill", "x-agua")):
                 l["paint"]["text-halo-width"] = 0
 
 async def main():
     t0 = time.time()
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
         async def load(url: str):
+            if url.startswith("local://sprite"):
+                return SPRITE_JSON if url.endswith(".json") and "@2x" not in url else SPRITE_PNG if url.endswith(".png") and "@2x" not in url else None
             if url.startswith("local://"):
                 try:
                     return open(f"{D}/" + url[len("local://"):], "rb").read()

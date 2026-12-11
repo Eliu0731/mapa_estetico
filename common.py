@@ -59,3 +59,39 @@ def texto_rect(texto, size, spacing, ancho_char=0.62):
     """(ancho, alto) en px del texto de varias líneas; conservador (algo mayor que el real)."""
     lineas = str(texto).split("\n")
     return max(len(l) for l in lineas) * (ancho_char + spacing) * size, len(lineas) * 1.3 * size
+
+
+def zona_titulo(titulo, subtitulo, pequeno="REPÚBLICA DOMINICANA", W=None, H=None, margen=0.012):
+    """Rectángulo (x0, y0, x1, y1) en px del lienzo que ocupan el rótulo pequeño, el título y el subtítulo que dibuja post_tz.py.
+
+    Reproduce el cálculo de post_tz.py (misma tipografía, mismo interletraje y mismo ajuste de tamaño) para que los rótulos del mapa
+    (bahías, cabos, cimas…) se coloquen fuera del título real y no solo fuera de una franja fija. `margen` = holgura en fracción de W.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    if W is None or H is None: _, _, W, H = view_rect()
+    def _mpl(name):
+        try:
+            import matplotlib; p = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", name)
+            return p if os.path.exists(p) else None
+        except Exception:
+            return None
+    ser = [os.environ.get("FUENTE_SERIF", ""), "/usr/share/fonts/truetype/google-fonts/ofl/cardo/Cardo-Regular.ttf", "/usr/share/fonts/truetype/gfs/gfsdidot/GFSDidot.otf",
+           "C:/Windows/Fonts/georgia.ttf", "/Library/Fonts/Georgia.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", _mpl("DejaVuSerif.ttf")]
+    serb = [os.environ.get("FUENTE_SERIF_NEGRITA", ""), "/usr/share/fonts/truetype/google-fonts/ofl/cardo/Cardo-Bold.ttf", "C:/Windows/Fonts/georgiab.ttf",
+            "/Library/Fonts/Georgia Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf", _mpl("DejaVuSerif-Bold.ttf")]
+    S = next((f for f in ser if f and os.path.exists(f)), None); SB = next((f for f in serb if f and os.path.exists(f)), S)
+    fnt = lambda p, s: ImageFont.truetype(p, s) if p else ImageFont.load_default(s)
+    d = ImageDraw.Draw(Image.new("L", (8, 8)))
+    def ancho(txt, f, tr): return sum(d.textlength(ch, font=f) for ch in txt) + tr * (len(txt) - 1)
+    f_p = fnt(S, int(H * 0.0175)); w_p = ancho(pequeno, f_p, W * 0.0055)
+    ts = 0.068
+    while ts > 0.03:
+        f_t = fnt(SB, int(H * ts)); tr = W * 0.026 * ts / 0.068
+        if ancho(titulo, f_t, tr) < W * 0.90: break
+        ts -= 0.004
+    w_t = ancho(titulo, f_t, tr); ty = int(H * (0.075 + (0.068 - ts) * 0.5))
+    bajo = ty + max(f_t.getbbox(ch)[3] for ch in titulo)
+    f_s = fnt(S, int(H * 0.0155)); w_s = ancho(subtitulo, f_s, W * 0.0042); sy = max(int(H * 0.158), int(bajo + H * 0.014))
+    m = margen * W
+    x0 = W / 2 - max(w_p, w_t, w_s) / 2 - m; x1 = W / 2 + max(w_p, w_t, w_s) / 2 + m
+    return (x0, int(H * 0.042) - m, x1, sy + f_s.size * 1.3 + m)

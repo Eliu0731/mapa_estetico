@@ -303,7 +303,10 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     _p(0.25, "cimas, parajes y aguas")
     try:
         import extras_auto, importlib as _il; _il.reload(extras_auto)
-        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0), cimas_manuales=cimas_manuales)
+        _cx, _cy, _W, _H = common.view_rect()
+        _zt = common.zona_titulo((titulo or provincia).upper(), subtitulo or (f"PROVINCIA · REGIÓN {region or _region(provincia)}" if (region or _region(provincia)) else "PROVINCIA"),
+                                 titulo_pequeno or "REPÚBLICA DOMINICANA", _W, _H)
+        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0), cimas_manuales=cimas_manuales, zona_titulo=_zt)
     except Exception as e:
         print("aviso: no se pudieron añadir cimas/parajes extra:", repr(e)[:200])
     # 4) relieve, mar y capa de etiquetas (primero las etiquetas: el rótulo del mar se coloca después, en un hueco libre)
