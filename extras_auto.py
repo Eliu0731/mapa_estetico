@@ -12,7 +12,7 @@ GEONAMES = "https://download.geonames.org/export/dump/DO.zip"
 CORRECCIONES = {"Pico Duarte": (19.02306, -70.99806, 3098), "Loma La Pelona": (None, None, 3094), "Loma La Rucilla": (None, None, 3049)}
 # Lomas que se rotulan siempre que caigan dentro de la provincia: (nombre, lat, lon); la cima se ajusta al punto más alto del DEM a <500 m y la altura sale del DEM.
 # Sirve para nombres locales que GeoNames trae con otro nombre principal (p. ej. «Loma del Viento» = «Loma Come Gente», Valverde).
-FORZADAS = [("Loma Come Gente", 19.5032, -70.9640)]
+FORZADAS = [("Loma Come Gente", 19.5032, -70.9640), ("Loma Siete Picos", 18.74511, -70.16576)]
 GENERICOS = r"^(?:Cordillera|Sierra|Serran|Macizo|Valle|Llano|Sabana)"
 
 
