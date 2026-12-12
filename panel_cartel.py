@@ -12,19 +12,27 @@ PROVINCIAS = ["Azua", "Bahoruco", "Barahona", "Dajabón", "Distrito Nacional", "
               "San José de Ocoa", "San Juan", "San Pedro de Macorís", "Sánchez Ramírez", "Santiago", "Santiago Rodríguez",
               "Santo Domingo", "Valverde"]
 AQUI = os.path.dirname(os.path.abspath(__file__))
+_UI = None
+
+
+# resolución de salida: lado mayor en px (0 = nativo del lienzo, ~3800-4400 px). Por encima del nativo se reescala.
+RESOLUCIONES = [("Borrador · 2000 px", 2000), ("Pantalla · 3000 px", 3000), ("Nativa · ~4000 px (recomendada)", 0),
+                ("Impresión · 6000 px (reescalada)", 6000), ("Gran formato · 8000 px (reescalada)", 8000)]
 
 
 def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboracion="Elaboración: @Elisaury Suárez",
-                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True, costa=8, estilo_relieve=None):
-    """Genera una provincia y devuelve la ruta del JPG. `limites`: "IGN" o "OSM"."""
+                cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True, costa=8, estilo_relieve=None,
+                lado_mayor=None, formato="jpg"):
+    """Genera una provincia y devuelve la ruta del archivo. `limites`: "IGN" o "OSM"; `lado_mayor`: px del lado mayor (None = nativo); `formato`: "jpg" o "png"."""
     from mapa_provincia import generar, _slug
     os.makedirs(carpeta, exist_ok=True)
     lim = dict(archivo=os.path.join(AQUI, "provincias.gpkg"), campo="TOPONIMIA") if limites == "IGN" else None
     sufijo = "ign" if lim else "osm"
-    salida = os.path.join(carpeta, f"cartel_{_slug(provincia)}_{sufijo}.jpg")
+    res = f"_{int(lado_mayor)}px" if lado_mayor else ""
+    salida = os.path.join(carpeta, f"cartel_{_slug(provincia)}_{sufijo}{res}.{'png' if str(formato).lower() == 'png' else 'jpg'}")
     return generar(provincia, salida=salida, trabajo=os.path.join("trabajo", f"{_slug(provincia)}_{sufijo}"), limites=lim,
                    titulo=titulo or None, subtitulo=subtitulo or None, elaboracion=elaboracion or None, cimas=int(cimas),
-                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa), estilo_relieve=estilo_relieve)
+                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa), estilo_relieve=estilo_relieve, lado_mayor=lado_mayor)
 
 
 def mostrar(carpeta="salidas_cartel"):
@@ -40,6 +48,9 @@ def mostrar(carpeta="salidas_cartel"):
     est = W.Dropdown(options=_er.nombres(), value=_er.PERGAMINO, description="Estilo", layout=W.Layout(width="360px"))
     est_d = W.HTML(f"<small>{_er.descripcion(est.value)}</small>")
     est.observe(lambda c: setattr(est_d, "value", f"<small>{_er.descripcion(c['new'])}</small>"), names="value")
+    res = W.Dropdown(options=RESOLUCIONES, value=0, description="Resolución", layout=W.Layout(width="360px"))
+    fmt = W.Dropdown(options=[("JPG (ligero)", "jpg"), ("PNG (sin pérdida, pesa más)", "png")], value="jpg", description="Formato", layout=W.Layout(width="360px"))
+    res_d = W.HTML("<small>Nativa = tamaño de trabajo del mapa. Por encima se reescala: más píxeles para imprimir, no más detalle.</small>")
     cos = W.IntSlider(value=8, min=0, max=16, description="Bahías y cabos", style={"description_width": "90px"})
     agu = W.Checkbox(value=True, description="Rotular lagunas, lagos y presas", indent=False)
     aut = W.Text(value="Elaboración: @Elisaury Suárez", description="Autoría", layout=W.Layout(width="520px"))
@@ -68,12 +79,12 @@ def mostrar(carpeta="salidas_cartel"):
         try:
             with contextlib.redirect_stdout(buf):
                 ruta = generar_una(prov.value, lim.value, tit.value.strip() or None, sub.value.strip() or None, aut.value.strip(),
-                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value, est.value)
+                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value, est.value, res.value or None, fmt.value)
             barra.bar_style = "success"; prog(1, "listo")
             with salida:
                 from PIL import Image
-                p = ruta.replace(".jpg", "_vista.jpg"); im = Image.open(ruta); im.thumbnail((1400, 1400)); im.save(p, quality=88)
-                display(IImg(filename=p)); print("Guardado:", ruta)
+                p = os.path.splitext(ruta)[0] + "_vista.jpg"; im = Image.open(ruta).convert("RGB"); tam = im.size; im.thumbnail((1400, 1400)); im.save(p, quality=88)
+                display(IImg(filename=p)); print(f"Guardado: {ruta}  ({tam[0]}x{tam[1]} px, {os.path.getsize(ruta) / 1e6:.1f} MB)")
                 try:
                     from google.colab import files; files.download(ruta)
                 except Exception:
@@ -86,6 +97,11 @@ def mostrar(carpeta="salidas_cartel"):
             btn.disabled = False
 
     btn.on_click(correr)
-    ui = W.VBox([prov, dem, est, est_d, tit, sub, cim, par, cos, agu, aut, ayuda, btn, barra, estado, registro, salida])
-    display(ui)
-    return ui
+    ui = W.VBox([prov, dem, est, est_d, res, fmt, res_d, tit, sub, cim, par, cos, agu, aut, ayuda, btn, barra, estado, registro, salida])
+    global _UI
+    try:
+        if _UI is not None: _UI.close()          # volver a ejecutar la celda reemplaza el panel anterior
+    except Exception:
+        pass
+    _UI = ui
+    display(ui)                                  # no se devuelve `ui`: Colab lo mostraría otra vez como resultado de la celda (panel duplicado)

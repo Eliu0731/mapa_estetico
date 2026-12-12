@@ -1,7 +1,7 @@
 # Cartel de relieve · panel por provincia (IGN)
 
 `panel_cartel.mostrar()` abre un panel: elige una de las 32 provincias, título/subtítulo, cimas y parajes extra y la autoría; pulsa **Generar mapa**.
-Límites siempre del IGN (`provincias.gpkg`). Añade a las etiquetas de OSM: cimas con altitud (GeoNames + DEM; Pico Duarte corregido, 3098 m),
+Límites siempre del IGN (`provincias.gpkg`). **Resolución** (2000, 3000, nativa ≈4000, 6000 u 8000 px de lado mayor; por encima de la nativa se reescala) y **formato** (JPG o PNG) se eligen en el panel; en código: `generar(..., lado_mayor=6000)` y la extensión de `salida`. Añade a las etiquetas de OSM: cimas con altitud (GeoNames + DEM; Pico Duarte corregido, 3098 m),
 parajes que OSM no trae, lagunas, lagos y presas con nombre (GeoNames sobre el agua de OSM; casilla «Rotular lagunas, lagos y presas»), bahías, golfos, ensenadas, cabos, puntas e islas rotulados sobre el mar (GeoNames; control «Bahías y cabos», 0 = ninguno), estilo de relieve a elegir en el panel (pergamino verde, hipsométrico clásico, suizo gris azulado, sepia, nieve, terracota, acuarela, grabado en grises; se definen en `estilos_relieve.py`) y créditos (autoría + fuentes) abajo a la derecha. Cada generación tarda ~4 min por provincia.
 
 # mapa_relieve (Colab)

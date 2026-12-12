@@ -196,7 +196,7 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
 
 def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, lienzo=None,
             etiquetas=None, mostrar=True, mejoras=True, reusar=True, dem="terrarium", luz_blender=False, luz_mezcla=0.6, limites=None, titulo=None, escala=None,
-            cimas=12, parajes=40, aguas=True, costa=8, cimas_manuales=None, estilo_relieve=None, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None):
+            cimas=12, parajes=40, aguas=True, costa=8, cimas_manuales=None, estilo_relieve=None, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None, lado_mayor=None, calidad=93):
     """Genera el cartel de `provincia`. Devuelve la ruta del JPG.
 
     mejoras    True: texture shading, contexto gris-azulado, halo adaptativo y wobble sutil (consejos de somethingaboutmaps).
@@ -214,6 +214,9 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     elaboracion texto de autoría abajo a la derecha (p. ej. "Elaboración: @Elisaury Suárez"); None = sin créditos.
     fuentes    líneas de fuentes bajo la autoría; None = por defecto (DEM, OSM/OpenFreeMap, GeoNames y límites IGN u OSM según `limites`).
     progreso   función f(fraccion 0-1, texto) para barras de progreso.
+    lado_mayor px del lado mayor de la imagen final (p. ej. 2000, 3000, 6000); None = tamaño nativo del lienzo (~3800-4400 px). Por encima del nativo la imagen
+               se reescala (más píxeles para imprimir, no más detalle). El formato sale de la extensión de `salida`: .jpg o .png.
+    calidad    calidad JPG (1-100).
     etiquetas  lista opcional [[texto, fx, fy, tipo, rot], ...]; fx/fy son fracciones del lienzo,
                tipo: sea | bay | lake | range; rot en grados.
     """
@@ -376,7 +379,13 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
 
     from PIL import Image
     salida = salida or f"mapa_{slug.replace('_tz', '')}_cartel.jpg"
-    Image.open(final).convert("RGB").save(salida, quality=92)
+    im_f = Image.open(final).convert("RGB"); nativo = max(im_f.size)
+    if lado_mayor and int(lado_mayor) != nativo:
+        f_ = int(lado_mayor) / nativo
+        im_f = im_f.resize((max(1, round(im_f.width * f_)), max(1, round(im_f.height * f_))), Image.LANCZOS)
+        print(f"salida {im_f.width}x{im_f.height} px ({'reducida' if f_ < 1 else 'reescalada'} desde {nativo} px nativos)")
+    if salida.lower().endswith(".png"): im_f.save(salida, optimize=False)
+    else: im_f.save(salida, quality=int(calidad), subsampling=0)
     _p(1.0, "listo")
     print(f"listo: {salida}  ({time.time() - t0:.0f} s)")
     if mostrar:
