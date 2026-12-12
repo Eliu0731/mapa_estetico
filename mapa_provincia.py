@@ -196,7 +196,7 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
 
 def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, lienzo=None,
             etiquetas=None, mostrar=True, mejoras=True, reusar=True, dem="terrarium", luz_blender=False, luz_mezcla=0.6, limites=None, titulo=None, escala=None,
-            cimas=12, parajes=40, aguas=True, costa=8, cimas_manuales=None, estilo_relieve=None, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None, lado_mayor=None, calidad=93):
+            cimas=12, parajes=40, aguas=True, costa=8, cimas_manuales=None, estilo_relieve=None, elaboracion=None, fuentes=None, titulo_pequeno=None, progreso=None, lado_mayor=None, calidad=93, rios=8):
     """Genera el cartel de `provincia`. Devuelve la ruta del JPG.
 
     mejoras    True: texture shading, contexto gris-azulado, halo adaptativo y wobble sutil (consejos de somethingaboutmaps).
@@ -217,6 +217,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
     lado_mayor px del lado mayor de la imagen final (p. ej. 2000, 3000, 6000); None = tamaño nativo del lienzo (~3800-4400 px). Por encima del nativo la imagen
                se reescala (más píxeles para imprimir, no más detalle). El formato sale de la extensión de `salida`: .jpg o .png.
     calidad    calidad JPG (1-100).
+    rios       n.º máximo de ríos cuyo nombre se rotula a lo largo del cauce (OpenFreeMap); 0 = ninguno.
     etiquetas  lista opcional [[texto, fx, fy, tipo, rot], ...]; fx/fy son fracciones del lienzo,
                tipo: sea | bay | lake | range; rot en grados.
     """
@@ -309,7 +310,7 @@ def generar(provincia, salida=None, trabajo=None, region=None, subtitulo=None, l
         _cx, _cy, _W, _H = common.view_rect()
         _zt = common.zona_titulo((titulo or provincia).upper(), subtitulo or (f"PROVINCIA · REGIÓN {region or _region(provincia)}" if (region or _region(provincia)) else "PROVINCIA"),
                                  titulo_pequeno or "REPÚBLICA DOMINICANA", _W, _H)
-        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0), cimas_manuales=cimas_manuales, zona_titulo=_zt)
+        extras_auto.rotulos_extra(work, slug, n_cimas=cimas, n_parajes=parajes, aguas=aguas, costa=int(costa or 0), cimas_manuales=cimas_manuales, zona_titulo=_zt, rios=int(rios or 0))
     except Exception as e:
         print("aviso: no se pudieron añadir cimas/parajes extra:", repr(e)[:200])
     # 4) relieve, mar y capa de etiquetas (primero las etiquetas: el rótulo del mar se coloca después, en un hueco libre)

@@ -170,13 +170,87 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
     return n
 
 
-def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8, cimas_manuales=None, zona_titulo=None):
+def _rotulos_rios(common, g, cx, cy, W, H, url_base, occ, pts, out, n_max, verbose, fs=34, sp=0.12):
+    """Nombres de ríos (OpenFreeMap) rotulados a lo largo del cauce, dentro de la provincia y sin pisar otros rótulos ni puntos.
+
+    ml2drender no coloca texto sobre líneas, así que el rótulo se calcula aquí: se busca un tramo casi recto del río, se rota el texto con el
+    ángulo del tramo y se comprueba el rectángulo girado contra lo ya ocupado. Hasta 2 rótulos por río (si es largo)."""
+    import httpx, mapbox_vector_tile as mvt
+    from shapely.geometry import LineString, MultiLineString, Polygon, Point, box
+    from shapely.ops import linemerge, unary_union, transform as _tr
+    z = 12; x0, y0 = cx - W / 2, cy - H / 2; piezas = {}
+    with httpx.Client(timeout=60, follow_redirects=True) as c:
+        for tx in range(int((x0 - 256) // 512), int((x0 + W + 256) // 512) + 1):
+            for ty in range(int((y0 - 256) // 512), int((y0 + H + 256) // 512) + 1):
+                try: r = c.get(f"{url_base}{z}/{tx}/{ty}.pbf")
+                except Exception: continue
+                if r.status_code != 200: continue
+                d = r.content
+                try: d = gzip.decompress(d)
+                except Exception: pass
+                t = mvt.decode(d)
+                for f in t.get("waterway", {}).get("features", []):
+                    p = f["properties"]; nm = p.get("name:es") or p.get("name")
+                    if p.get("class") != "river" or not nm or f["geometry"]["type"] not in ("LineString", "MultiLineString"): continue
+                    nm = re.sub(r"\s*\(.*?\)\s*", " ", str(nm)).strip()
+                    lines = [f["geometry"]["coordinates"]] if f["geometry"]["type"] == "LineString" else f["geometry"]["coordinates"]
+                    for ln in lines:
+                        if len(ln) < 2: continue
+                        piezas.setdefault(nm, []).append(LineString([(tx * 512 + q[0] / 4096 * 512 - x0, (ty + 1) * 512 - q[1] / 4096 * 512 - y0) for q in ln]))
+    if not piezas: return 0
+    gpx = _tr(lambda a, b, *_: (common.world_px(a, b)[0] - x0, common.world_px(a, b)[1] - y0), g)
+    dentro = gpx.buffer(-26)                                           # el rótulo no toca el borde de la losa
+    cand = []
+    for nm, ls in piezas.items():
+        m = unary_union(ls); m = linemerge(m) if m.geom_type == "MultiLineString" else m
+        tramo = m.intersection(dentro)
+        partes = [q for q in (list(tramo.geoms) if hasattr(tramo, "geoms") else [tramo]) if q.geom_type == "LineString" and q.length > 0]
+        L = sum(q.length for q in partes)
+        if partes: cand.append((L, nm, partes))
+    cand.sort(key=lambda t: -t[0]); n = 0
+    for L, nm, partes in cand:
+        if n >= n_max: break
+        txt = nm; w, h = common.texto_rect(txt, fs, sp, 0.55); w += 12; h = fs * 1.25
+        pos = []
+        for q in partes:
+            if q.length < w * 1.05: continue
+            for dd in np.arange(w / 2, q.length - w / 2 + 1, 20):
+                ds = np.linspace(dd - w / 2, dd + w / 2, 9); P = np.array([q.interpolate(float(v)).coords[0] for v in ds])
+                a, b = P[0], P[-1]; ch = b - a; lc = np.hypot(*ch)
+                if lc < 0.72 * w: continue
+                dev = np.abs(ch[0] * (P[:, 1] - a[1]) - ch[1] * (P[:, 0] - a[0])) / lc
+                if dev.max() > 0.15 * w + 8: continue
+                ang = math.degrees(math.atan2(ch[1], ch[0]))
+                if ang > 90: ang -= 180
+                if ang < -90: ang += 180
+                ctr = P[4]; th = math.radians(ang); co, si = math.cos(th), math.sin(th)
+                poly = Polygon([(ctr[0] + u * co - v * si, ctr[1] + u * si + v * co) for u, v in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))])
+                pos.append((dev.max() / w + 0.0004 * abs(dd - q.length / 2), float(ctr[0]), float(ctr[1]), ang, poly))
+        pos.sort(key=lambda t: t[0]); puestos = []
+        if verbose and os.environ.get('DEBUG_RIOS'): print(f'   {nm}: L={L:.0f}, w={w:.0f}, posiciones={len(pos)}')
+        for sc, x, y, ang, poly in pos:
+            if len(puestos) >= 2: break
+            if any(math.hypot(x - a_, y - b_) < 1000 for a_, b_ in puestos): continue
+            bx = poly.bounds
+            if bx[0] < 0.01 * W or bx[2] > 0.99 * W or bx[1] < 0.03 * H or bx[3] > 0.965 * H: continue
+            if any(poly.intersects(box(*qq)) for qq in occ): continue
+            if any(poly.distance(Point(px, py)) < 12 for px, py in pts): continue
+            occ.append(bx); puestos.append((x, y))
+            lon, lat = common.px_world(x + x0, y + y0)
+            out.append([txt, 0, 0, "xrio", round(ang, 1), {"ll": [lon, lat], "anchor": "center", "size": fs}])
+        if puestos:
+            n += 1
+            if verbose: print(f"  río: {nm} ({len(puestos)})")
+    return n
+
+
+def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_parajes_km=2.3, verbose=True, aguas=True, costa=8, cimas_manuales=None, zona_titulo=None, rios=8):
     """Calcula y guarda los rótulos extra. Devuelve (n_cimas, n_parajes). Requiere que ya existan data/<slug>.geojson y data_<slug>/dem.npy."""
     import common
     from shapely.geometry import shape, Point
     lf = f"{work}/data/{slug}_labels_extra.json"
     if os.path.exists(lf): os.remove(lf)
-    if n_cimas <= 0 and n_parajes <= 0 and not aguas and not costa: return 0, 0
+    if n_cimas <= 0 and n_parajes <= 0 and not aguas and not costa and not rios: return 0, 0
     g = shape(common.province()); cx, cy, W, H = common.view_rect(); D = f"{work}/data_{slug}"
     zona = g.buffer(0.0008)                                             # ~90 m: cimas de frontera quedan dentro aunque el límite difiera un poco
     url_base = re.search(r"https://tiles\.openfreemap\.org/planet/[^/]+/", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "render_tz.py")).read()).group(0)
@@ -280,6 +354,13 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
             ncost = _rotulos_costa(common, gn_all, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, exn, out, costa, verbose, _norm(slug.replace("_tz", "").replace("_", " ")))
         except Exception as e:
             if verbose: print("aviso: rótulos de bahías/cabos omitidos:", repr(e)[:160])
+    # -------- nombres de ríos (a lo largo del cauce) --------
+    nr = 0
+    if rios and rios > 0:
+        try:
+            nr = _rotulos_rios(common, g, cx, cy, W, H, url_base, occ, pts, out, int(rios), verbose)
+        except Exception as e:
+            if verbose: print("aviso: nombres de ríos omitidos:", repr(e)[:160])
     # -------- cimas --------
     nc = 0
     if n_cimas > 0:
@@ -337,5 +418,5 @@ def rotulos_extra(work, slug, n_cimas=12, n_parajes=50, sep_cimas_km=3.6, sep_pa
                 if poner(nombres[i], float(pp.iloc[i].lon), float(pp.iloc[i].lat), 28, "xvill"):
                     nv += 1; dmin = np.minimum(dmin, np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1]))
     json.dump(out, open(lf, "w"), ensure_ascii=False)
-    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes, {na} lagunas/presas, {ncost} rasgos costeros (ya había {len(ex)} de OSM)")
+    if verbose: print(f"rótulos extra: {nc} cimas, {nv} parajes, {na} lagunas/presas, {ncost} rasgos costeros, {nr} ríos (ya había {len(ex)} de OSM)")
     return nc, nv

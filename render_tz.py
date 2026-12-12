@@ -156,10 +156,6 @@ style = {
         *([] if NOSEA else [{"id": "sea", "type": "raster", "source": "sea", "paint": {"raster-resampling": "linear"}}]),
         {"id": "shadow", "type": "raster", "source": "shadow"},
         # etiquetas
-        {"id": "lbl-river", "type": "symbol", "source": "omt", "source-layer": "waterway",
-         "filter": ["all", CLS("river"), ["has", "name"]],
-         "layout": {"symbol-placement": "line", "text-field": NAME, "text-font": ITA, "text-size": 34, "text-letter-spacing": 0.12, "symbol-spacing": 700},
-         "paint": {"text-color": "#2f4c86", "text-halo-color": "rgba(236,238,236,0.75)", "text-halo-width": 3}},
         {"id": "lbl-water", "type": "symbol", "source": "omt", "source-layer": "water_name", "filter": within_prov,
          "layout": {"text-field": NAME, "text-font": ITA, "text-size": 36, "text-letter-spacing": 0.1, "text-max-width": 7},
          "paint": {"text-color": "#27427a", "text-halo-color": "rgba(236,238,236,0.7)", "text-halo-width": 3}},
@@ -201,6 +197,11 @@ style = {
                     "text-justify": "auto", "text-max-width": 8, "icon-padding": 3, "text-padding": 3},
          "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 2.6}},
         lbl("lbl-village", CLS("village", "hamlet"), REG, 28, "dot-v", 0.5, halo=2.6),
+        # nombres de ríos a lo largo del cauce (posición y ángulo calculados en extras_auto); tienen prioridad sobre aldeas y parajes (se colocan antes) y ceden ante ciudades, pueblos y cimas
+        {"id": "x-rio", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "xrio"],
+         "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": ["coalesce", ["get", "sz"], 34], "text-letter-spacing": 0.12, "text-rotate": ["get", "rot"],
+                    "text-rotation-alignment": "map", "text-pitch-alignment": "map", "text-max-width": 40, "text-padding": 2},
+         "paint": {"text-color": "#1f3d78", "text-halo-color": "rgba(236,238,236,0.80)", "text-halo-width": 3}},
         {"id": "x-peak", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xpeak"], ["!=", ["get", "f"], 1]],
          "layout": {"text-field": ["get", "t"], "text-font": BOLD, "text-size": 34, "icon-image": "dot-p", "text-variable-anchor": ANCLAS, "text-radial-offset": 0.62,
                     "text-justify": "auto", "text-max-width": 12, "icon-padding": 3, "text-padding": 3},
@@ -229,7 +230,7 @@ elif CAPA == "etiquetas":
     style["layers"] = [l for l in style["layers"] if l["type"] in _SYM and l["id"] not in _EN_BASE]
     if MEJORAS:                                     # sin halo propio: lo resuelve el halo adaptativo
         for l in style["layers"]:
-            if l["id"] in ("lbl-river", "lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak", "x-vill", "x-agua")):
+            if l["id"] in ("lbl-water", "lbl-peak", "lake-lbl") or l["id"].startswith(("x-peak", "x-vill", "x-agua", "x-rio")):
                 l["paint"]["text-halo-width"] = 0
 
 async def main():

@@ -22,7 +22,7 @@ RESOLUCIONES = [("Borrador · 2000 px", 2000), ("Pantalla · 3000 px", 3000), ("
 
 def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboracion="Elaboración: @Elisaury Suárez",
                 cimas=12, parajes=40, carpeta="salidas_cartel", progreso=None, mostrar=False, dem="terrarium", aguas=True, costa=8, estilo_relieve=None,
-                lado_mayor=None, formato="jpg"):
+                lado_mayor=None, formato="jpg", rios=8):
     """Genera una provincia y devuelve la ruta del archivo. `limites`: "IGN" o "OSM"; `lado_mayor`: px del lado mayor (None = nativo); `formato`: "jpg" o "png"."""
     from mapa_provincia import generar, _slug
     os.makedirs(carpeta, exist_ok=True)
@@ -32,7 +32,7 @@ def generar_una(provincia, limites="IGN", titulo=None, subtitulo=None, elaboraci
     salida = os.path.join(carpeta, f"cartel_{_slug(provincia)}_{sufijo}{res}.{'png' if str(formato).lower() == 'png' else 'jpg'}")
     return generar(provincia, salida=salida, trabajo=os.path.join("trabajo", f"{_slug(provincia)}_{sufijo}"), limites=lim,
                    titulo=titulo or None, subtitulo=subtitulo or None, elaboracion=elaboracion or None, cimas=int(cimas),
-                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa), estilo_relieve=estilo_relieve, lado_mayor=lado_mayor)
+                   parajes=int(parajes), progreso=progreso, mostrar=mostrar, dem=dem, aguas=bool(aguas), costa=int(costa), estilo_relieve=estilo_relieve, lado_mayor=lado_mayor, rios=int(rios))
 
 
 def mostrar(carpeta="salidas_cartel"):
@@ -52,6 +52,7 @@ def mostrar(carpeta="salidas_cartel"):
     fmt = W.Dropdown(options=[("JPG (ligero)", "jpg"), ("PNG (sin pérdida, pesa más)", "png")], value="jpg", description="Formato", layout=W.Layout(width="360px"))
     res_d = W.HTML("<small>Nativa = tamaño de trabajo del mapa. Por encima se reescala: más píxeles para imprimir, no más detalle.</small>")
     cos = W.IntSlider(value=8, min=0, max=16, description="Bahías y cabos", style={"description_width": "90px"})
+    rio = W.IntSlider(value=8, min=0, max=20, description="Nombres de ríos", style={"description_width": "90px"})
     agu = W.Checkbox(value=True, description="Rotular lagunas, lagos y presas", indent=False)
     aut = W.Text(value="Elaboración: @Elisaury Suárez", description="Autoría", layout=W.Layout(width="520px"))
     ayuda = W.HTML("<small>Las fuentes (DEM, límites, toponimia) se escriben solas bajo la autoría según el origen de los límites. "
@@ -79,7 +80,7 @@ def mostrar(carpeta="salidas_cartel"):
         try:
             with contextlib.redirect_stdout(buf):
                 ruta = generar_una(prov.value, lim.value, tit.value.strip() or None, sub.value.strip() or None, aut.value.strip(),
-                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value, est.value, res.value or None, fmt.value)
+                                   cim.value, par.value, carpeta, prog, False, dem.value, agu.value, cos.value, est.value, res.value or None, fmt.value, rio.value)
             barra.bar_style = "success"; prog(1, "listo")
             with salida:
                 from PIL import Image
@@ -97,7 +98,7 @@ def mostrar(carpeta="salidas_cartel"):
             btn.disabled = False
 
     btn.on_click(correr)
-    ui = W.VBox([prov, dem, est, est_d, res, fmt, res_d, tit, sub, cim, par, cos, agu, aut, ayuda, btn, barra, estado, registro, salida])
+    ui = W.VBox([prov, dem, est, est_d, res, fmt, res_d, tit, sub, cim, par, cos, rio, agu, aut, ayuda, btn, barra, estado, registro, salida])
     global _UI
     try:
         if _UI is not None: _UI.close()          # volver a ejecutar la celda reemplaza el panel anterior
