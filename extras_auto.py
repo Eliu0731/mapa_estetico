@@ -18,7 +18,8 @@ GENERICOS = r"^(?:Cordillera|Sierra|Serran|Macizo|Valle|Llano|Sabana)"
 
 def _norm(s):
     s = unicodedata.normalize("NFD", str(s)); s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
+    s = re.sub(r"[^a-z0-9 ]", "", s.lower())
+    return " ".join(w for w in s.split() if w not in ("de", "del", "la", "las", "los", "el"))     # «Bahía de Neiba» == «Bahía Neiba» para no rotular dos veces lo mismo
 
 
 def _geonames(work):
