@@ -9,10 +9,10 @@ import numpy as np
 
 GEONAMES = "https://download.geonames.org/export/dump/DO.zip"
 # Correcciones verificadas (GeoNames sitúa Pico Duarte ~1,7 km fuera de su cima; las alturas oficiales vienen de fuentes publicadas)
-CORRECCIONES = {"Pico Duarte": (19.02306, -70.99806, 3098), "Loma La Pelona": (None, None, 3094), "Loma La Rucilla": (None, None, 3049)}
+CORRECCIONES = {"Pico Duarte": (19.02306, -70.99806, 3098), "Loma La Pelona": (None, None, 3094), "Loma La Rucilla": (None, None, 3049), "Loma Siete Picos": (18.74511, -70.16576, 934)}   # Siete Picos: cota 934 leída en la hoja topográfica
 # Lomas que se rotulan siempre que caigan dentro de la provincia: (nombre, lat, lon); la cima se ajusta al punto más alto del DEM a <500 m y la altura sale del DEM.
 # Sirve para nombres locales que GeoNames trae con otro nombre principal (p. ej. «Loma del Viento» = «Loma Come Gente», Valverde).
-FORZADAS = [("Loma Come Gente", 19.5032, -70.9640), ("Loma Siete Picos", 18.74511, -70.16576)]
+FORZADAS = [("Loma Come Gente", 19.5032, -70.9640)]
 GENERICOS = r"^(?:Cordillera|Sierra|Serran|Macizo|Valle|Llano|Sabana)"
 
 
