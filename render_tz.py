@@ -198,7 +198,7 @@ style = {
          "paint": {"text-color": INK, "text-halo-color": HALO, "text-halo-width": 2.6}},
         lbl("lbl-village", CLS("village", "hamlet"), REG, 28, "dot-v", 0.5, halo=2.6),
         # nombres de ríos a lo largo del cauce (posición y ángulo calculados en extras_auto); tienen prioridad sobre aldeas y parajes (se colocan antes) y ceden ante ciudades, pueblos y cimas
-        {"id": "x-rio", "type": "symbol", "source": "extras", "filter": ["==", ["get", "k"], "xrio"],
+        {"id": "x-rio", "type": "symbol", "source": "extras", "filter": ["all", ["==", ["get", "k"], "xrio"], within_prov],
          "layout": {"text-field": ["get", "t"], "text-font": ITA, "text-size": ["coalesce", ["get", "sz"], 34], "text-letter-spacing": 0.12, "text-rotate": ["get", "rot"],
                     "text-rotation-alignment": "map", "text-pitch-alignment": "map", "text-max-width": 40, "text-padding": 2},
          "paint": {"text-color": "#1f3d78", "text-halo-color": "rgba(236,238,236,0.80)", "text-halo-width": 3}},

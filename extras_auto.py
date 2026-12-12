@@ -139,10 +139,17 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
     for _, r in c.iterrows():
         if n >= n_max: break
         cl = _COSTA[r.fcode][0]
-        if cupo[cl] <= 0: continue
+        dbg = os.environ.get('DEBUG_COSTA')
+        if cupo[cl] <= 0:
+            if dbg: print('  [costa] sin cupo', r['name'])
+            continue
         px_, py_ = cpx(r.lon, r.lat)
-        if not (0 < px_ < W and 0.03 * H < py_ < H): continue
-        if any(math.hypot(px_ - a, py_ - b) < 3500 / m_px for a, b in usados): continue
+        if not (0 < px_ < W and 0.03 * H < py_ < H):
+            if dbg: print('  [costa] fuera del lienzo', r['name'])
+            continue
+        if any(math.hypot(px_ - a, py_ - b) < 3500 / m_px for a, b in usados):
+            if dbg: print('  [costa] cerca de otro', r['name'])
+            continue
         fs = _TAM[cl]; txt = _linea_nombre(str(r["name"]))
         sp = 0.18 if cl == "bay" else 0.14 if cl == "cape" else 0.06
         w, h = common.texto_rect(txt, fs, sp); w += 16; h += 10
@@ -150,11 +157,16 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
         rmax = 4500 if cl == "bay" else 2500                                           # m: cuánto puede alejarse el rótulo del rasgo
         R = int(rmax / m_px / s)
         ci, cj = int(round((py_ - gy0) / s)), int(round((px_ - gx0) / s))
-        i0, i1, j0, j1 = max(0, ci - R), min(sm.shape[0], ci + R + 1), max(0, cj - R), min(sm.shape[1], cj + R + 1)
-        if i1 <= i0 or j1 <= j0: continue
+        i0, i1, j0, j1 = max(0, ci - R - hc), min(sm.shape[0], ci + R + hc + 1), max(0, cj - R - wc), min(sm.shape[1], cj + R + wc + 1)   # ventana + medio rótulo: si no, un cabo (R pequeño) nunca cabría
+        if i1 <= i0 or j1 <= j0:
+            if dbg: print('  [costa] ventana vacía', r['name'])
+            continue
         ok = ndi.minimum_filter(sm_seguro[i0:i1, j0:j1].astype(np.uint8), size=(2 * hc + 1, 2 * wc + 1), mode="constant", cval=0) == 1
         ii, jj = np.nonzero(ok)
-        if not len(ii): continue
+        cerca_ = np.hypot(ii + i0 - ci, jj + j0 - cj) <= R; ii, jj = ii[cerca_], jj[cerca_]
+        if not len(ii):
+            if dbg: print('  [costa] sin mar libre cerca', r['name'])
+            continue
         d = np.hypot(ii + i0 - ci, jj + j0 - cj); best = None
         for k in np.argsort(d):
             x = gx0 + (jj[k] + j0) * s; y = gy0 + (ii[k] + i0) * s
@@ -162,7 +174,9 @@ def _rotulos_costa(common, gn, g, D, cx, cy, W, H, m_px, cpx, libre, occ, pts, e
             if libre(rc, (None, None)):
                 best = (x, y, rc); break
             if d[k] * s > rmax / m_px: break
-        if not best: continue
+        if not best:
+            if dbg: print('  [costa] sin hueco libre', r['name'])
+            continue
         x, y, rc = best; occ.append(rc); usados.append((px_, py_)); cupo[cl] -= 1
         lon, lat = common.px_world(x + cx - W / 2, y + cy - H / 2)
         out.append([txt, 0, 0, cl, 0, {"ll": [lon, lat], "anchor": "center", "size": fs}]); n += 1
@@ -178,7 +192,7 @@ def _rotulos_rios(common, g, cx, cy, W, H, url_base, occ, pts, out, n_max, verbo
     import httpx, mapbox_vector_tile as mvt
     from shapely.geometry import LineString, MultiLineString, Polygon, Point, box
     from shapely.ops import linemerge, unary_union, transform as _tr
-    z = 12; x0, y0 = cx - W / 2, cy - H / 2; piezas = {}
+    z = 12; x0, y0 = cx - W / 2, cy - H / 2; piezas = {}; nombre_ok = {}
     with httpx.Client(timeout=60, follow_redirects=True) as c:
         for tx in range(int((x0 - 256) // 512), int((x0 + W + 256) // 512) + 1):
             for ty in range(int((y0 - 256) // 512), int((y0 + H + 256) // 512) + 1):
@@ -194,15 +208,19 @@ def _rotulos_rios(common, g, cx, cy, W, H, url_base, occ, pts, out, n_max, verbo
                     if p.get("class") != "river" or not nm or f["geometry"]["type"] not in ("LineString", "MultiLineString"): continue
                     nm = re.sub(r"\s*\(.*?\)\s*", " ", str(nm)).strip()
                     lines = [f["geometry"]["coordinates"]] if f["geometry"]["type"] == "LineString" else f["geometry"]["coordinates"]
+                    k_ = _norm(nm)                                            # «Río Camú» y «Rio Camu» son el mismo río: se unen y se conserva la grafía con tilde
+                    if k_ in nombre_ok and unicodedata.normalize("NFD", nm) != nm: nombre_ok[k_] = nm
+                    nombre_ok.setdefault(k_, nm)
                     for ln in lines:
                         if len(ln) < 2: continue
-                        piezas.setdefault(nm, []).append(LineString([(tx * 512 + q[0] / 4096 * 512 - x0, (ty + 1) * 512 - q[1] / 4096 * 512 - y0) for q in ln]))
+                        piezas.setdefault(k_, []).append(LineString([(tx * 512 + q[0] / 4096 * 512 - x0, (ty + 1) * 512 - q[1] / 4096 * 512 - y0) for q in ln]))
     if not piezas: return 0
     gpx = _tr(lambda a, b, *_: (common.world_px(a, b)[0] - x0, common.world_px(a, b)[1] - y0), g)
     dentro = gpx.buffer(-26)                                           # el rótulo no toca el borde de la losa
+    dentro_ancho = gpx.buffer(-8)
     cand = []
-    for nm, ls in piezas.items():
-        m = unary_union(ls); m = linemerge(m) if m.geom_type == "MultiLineString" else m
+    for k_, ls in piezas.items():
+        nm = nombre_ok[k_]; m = unary_union(ls); m = linemerge(m) if m.geom_type == "MultiLineString" else m
         tramo = m.intersection(dentro)
         partes = [q for q in (list(tramo.geoms) if hasattr(tramo, "geoms") else [tramo]) if q.geom_type == "LineString" and q.length > 0]
         L = sum(q.length for q in partes)
@@ -235,8 +253,10 @@ def _rotulos_rios(common, g, cx, cy, W, H, url_base, occ, pts, out, n_max, verbo
             if bx[0] < 0.01 * W or bx[2] > 0.99 * W or bx[1] < 0.03 * H or bx[3] > 0.965 * H: continue
             if any(poly.intersects(box(*qq)) for qq in occ): continue
             if any(poly.distance(Point(px, py)) < 12 for px, py in pts): continue
-            occ.append(bx); puestos.append((x, y))
+            if not poly.within(dentro_ancho): continue                   # el rótulo entero queda dentro de la provincia
             lon, lat = common.px_world(x + x0, y + y0)
+            if not Point(lon, lat).within(g): continue                    # comprobación independiente en lon/lat
+            occ.append(bx); puestos.append((x, y))
             out.append([txt, 0, 0, "xrio", round(ang, 1), {"ll": [lon, lat], "anchor": "center", "size": fs}])
         if puestos:
             n += 1

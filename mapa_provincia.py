@@ -161,9 +161,13 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
         ocupado |= ndi.binary_dilation(blk[np.ix_(yi, xi)], iterations=max(1, int(round(margen / s))))
     libre = sm & ~ocupado
     pxc = np.array([[(x - ox), (y - oy)] for x, y in [np.mean([p for r in anillos_px for p in r], axis=0)]])[0]   # centro de la provincia (lienzo)
-    lon_p, lat_p = common.px_world(pxc[0] + ox, pxc[1] + oy)
-    base = "Océano Atlántico" if (lat_p > 19.0 or lon_p > -68.5) else "Mar Caribe"
     XX, YY = np.meshgrid(X, Y)
+    # nombre del mar según el mar MÁS CERCANO a la provincia (no según su centro: Monte Plata está al sur de 19° pero su mar es la bahía de Samaná, Atlántico)
+    d_mar = np.where(sm, np.hypot(XX - pxc[0], YY - pxc[1]), np.inf)
+    if not np.isfinite(d_mar).any(): return None
+    jm, im_ = np.unravel_index(np.argmin(d_mar), d_mar.shape)
+    lon_p, lat_p = common.px_world(X[im_] + ox, Y[jm] + oy)
+    base = "Océano Atlántico" if (lat_p > 18.8 or lon_p > -68.5) else "Mar Caribe"
     # «mar abierto»: el rótulo del océano no debe caer dentro de una bahía (p. ej. Bahía de Samaná), así que se prefieren sitios con mucha agua
     # alrededor (distancia a tierra); si no hay ninguno con ese margen, se baja el listón hasta aceptar cualquier sitio de mar libre.
     lon2, lat2 = common.px_world(pxc[0] + ox + 1000, pxc[1] + oy)
@@ -189,6 +193,8 @@ def _rotulo_mar(sea, D, common, anillos_px, etiq, margen=70):
                     if ok.any(): break
                 dist[~ok] = np.inf
                 j, i = np.unravel_index(np.argmin(dist), dist.shape)
+                if claro_m[j, i] < 3500:                                       # solo cabe en una bahía o brazo de mar estrecho: ya lo nombra su rótulo de bahía
+                    print(f"rótulo del mar omitido: solo hay mar encerrado (a {claro_m[j, i] / 1000:.1f} km de tierra)"); return None
                 print(f"rótulo del mar: {texto.replace(chr(10), ' ')} (tamaño {size}, a {claro_m[j, i] / 1000:.0f} km de tierra)")
                 return [texto, float(X[i] / W), float(Y[j] / H), "sea", 0, {"anchor": "center", "size": size}]
     return None
